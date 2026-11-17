@@ -3,6 +3,10 @@
 #include <TargetConditionals.h>
 #include <errno.h>
 #include <stdint.h>
+#include <libkern/OSCacheControl.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
 
@@ -44,6 +48,29 @@ static void jit26_detach(void) {
 }
 #endif
 
+#if DA_PROTOCOL
+// Our own mapping, prepared where it is. An enabler that allocates chooses the
+// address itself, and the iPad puts such memory far up the address space
+// (0x7000000000 on an iPad Pro, iPadOS 27.2): beyond what an enabler script
+// that writes addresses with 9 hexadecimal digits can name, so it prepares
+// other pages and the arena never becomes executable. Below 64 GB every
+// enabler can name the pages.
+#define DA_CEILING ((uintptr_t)1 << 36)
+static NCPreparation prepare_in_place(void *address, size_t size, void *context) {
+    FILE *log = context;
+    for (unsigned attempt = 0; attempt < 3; attempt++) {
+        if (attempt) usleep(50 * 1000);   // the script can be busy for a moment
+        if (log) { fprintf(log, "[debugger] asking for %zu bytes of our own mapping to be prepared, attempt %u\n", size, attempt + 1); fflush(log); }
+        void *answer = jit26_prepare_region(address, size);
+        if (answer == address) return NC_PREPARED;
+        if (log) fprintf(log, "[debugger] attempt %u answered %s\n", attempt + 1,
+                         da_plausible_region(answer) ? "another region" : "nothing usable");
+    }
+    return NC_REJECTED;
+}
+static NativeCodeMemory in_place_quarantine;
+#endif
+
 // Ask whatever is attached to let go.
 static bool da_detached(FILE *log) {
     if (!da_debugger_present()) return true;
@@ -67,6 +94,19 @@ bool da_request_arena(NativeCodeMemory *memory, size_t size, FILE *log) {
         if (log) fprintf(log, "[debugger] nothing has prepared this process; not trapping\n");
         return false;
     }
+    if (nc_create_managed_below(memory, size, DA_CEILING, prepare_in_place, log, &in_place_quarantine)) {
+        // An enabler marks each page it prepares with one byte; the arena starts zeroed.
+        size_t page = (size_t)getpagesize();
+        for (size_t offset = 0; offset < size; offset += page) ((volatile uint8_t *)memory->writable)[offset] = 0;
+        if (log) fprintf(log, "[debugger] arena prepared in place rx=%p rw=%p size=%zu protection=%#x\n",
+                         memory->executable, memory->writable, memory->size, hd_protection(memory->executable));
+        return true;
+    }
+    if (in_place_quarantine.size) {
+        if (log) fprintf(log, "[debugger] preparing our own mapping ended uncertain; not asking again\n");
+        return false;
+    }
+    if (log) fprintf(log, "[debugger] our own mapping below 64 GB was not prepared (errno=%d); asking the enabler to allocate\n", errno);
     void *executable = NULL;
     for (unsigned attempt = 0; attempt < 3 && !executable; attempt++) {
         if (attempt) usleep(50 * 1000);   // the script can be busy for a moment
@@ -111,6 +151,31 @@ bool da_release_debugger(const NativeCodeMemory *memory, FILE *log) {
     return executable;
 }
 
+// The protection flags say what was asked for, not what the system will run:
+// pages an enabler did not really prepare are still reported executable, and
+// entering them ends the app. Run one instruction of our own in the arena's
+// first page instead, with the fault caught. Nothing else runs yet.
+#if DA_PROTOCOL
+static sigjmp_buf execute_probe;
+static void execute_fault(int number) { (void)number; siglongjmp(execute_probe, 1); }
+static bool da_executes(const NativeCodeMemory *memory) {
+    if (!memory->writable || memory->size < 4) return false;
+    uint32_t saved, ret = 0xd65f03c0;
+    memcpy(&saved, memory->writable, 4);
+    memcpy(memory->writable, &ret, 4);
+    sys_icache_invalidate(memory->executable, 4);
+    struct sigaction catch = {0}, bus, segv;
+    catch.sa_handler = execute_fault; sigemptyset(&catch.sa_mask);
+    sigaction(SIGBUS, &catch, &bus); sigaction(SIGSEGV, &catch, &segv);
+    volatile bool ran = false;
+    if (!sigsetjmp(execute_probe, 1)) { ((void (*)(void))memory->executable)(); ran = true; }
+    sigaction(SIGBUS, &bus, NULL); sigaction(SIGSEGV, &segv, NULL);
+    memcpy(memory->writable, &saved, 4);
+    sys_icache_invalidate(memory->executable, 4);
+    return ran;
+}
+#endif
+
 // Every route into guest code passes here.
 bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log) {
     if (!memory || !memory->executable) return false;
@@ -123,5 +188,12 @@ bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log) {
                               " or it did not survive detaching\n");
         return false;
     }
+#if DA_PROTOCOL
+    if (!da_executes(memory)) {
+        if (log) fprintf(log, "[debugger] the arena is marked executable but the system does not run it:"
+                              " the enabler did not prepare these pages\n");
+        return false;
+    }
+#endif
     return true;
 }
