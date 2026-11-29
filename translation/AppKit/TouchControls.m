@@ -75,7 +75,8 @@ AKTouchLayout AKTouchLayoutFor(CGSize size, UIEdgeInsets safe, CGRect strip) {
 
 @implementation AKTouchControls {
     NSArray<UIButton *> *_columnButtons;   // in AKTouchLayout's order
-    UIButton *_keyboardButton, *_trackpadButton, *_stickButton, *_jumpButton, *_escapeButton, *_tabButton, *_shiftButton;
+    UIButton *_keyboardButton, *_trackpadButton, *_stickButton, *_jumpButton, *_escapeButton, *_tabButton, *_shiftButton, *_runButton;
+    AKRunLock _runLock;
     BOOL _shiftHeld;
     NSArray<UIButton *> *_quickButtons;
     unsigned _quickHeld;   // bit i: the key of the held button tagged i is down
@@ -141,8 +142,14 @@ static void AKEmitTouch(void *context, AKTrackpadAction action, double x, double
     }
 }
 
-// macOS key codes and characters of a US keyboard's W, A, S and D.
+// The stick's keys go through the run lock, which may hold forward itself.
+static void AKEmitStickKey(void *context, unsigned direction, bool pressed);
 static void AKEmitStick(void *context, unsigned direction, bool pressed) {
+    AKTouchControls *controls = (__bridge AKTouchControls *)context;
+    [controls stickDirection:direction pressed:pressed];
+}
+// macOS key codes and characters of a US keyboard's W, A, S and D.
+static void AKEmitStickKey(void *context, unsigned direction, bool pressed) {
     AKTouchControls *controls = (__bridge AKTouchControls *)context;
     unsigned short code = direction == AKStickUp ? 13 : direction == AKStickLeft ? 0 : direction == AKStickDown ? 1 : 2;
     NSString *characters = direction == AKStickUp ? @"w" : direction == AKStickLeft ? @"a" : direction == AKStickDown ? @"s" : @"d";
@@ -240,10 +247,16 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         _shiftButton = [self heldKeyButtonWithSymbol:@"shift" label:@"Shift" tag:AKShiftTag];
         _shiftButton.accessibilityIdentifier = @"tolkara.shift";
         _shiftButton.accessibilityHint = @"Holds Shift while touched.";
-        _escapeButton.hidden = _tabButton.hidden = _shiftButton.hidden = YES;
+        // Run lock: holds W (forward) until tapped again. Column layout only.
+        _runButton = [self buttonWithSymbol:@"figure.run" label:@"Run lock" action:@selector(toggleRunLock)];
+        _runButton.accessibilityIdentifier = @"tolkara.runlock";
+        _runButton.accessibilityHint = @"Holds W, forward, until tapped again: run while turning the camera or using the pointer. Pulling the stick back also stops.";
+        _runButton.tag = -1;   // not a held key button
+        [self updateRunButton];
+        _escapeButton.hidden = _tabButton.hidden = _shiftButton.hidden = _runButton.hidden = YES;
         NSMutableArray<UIButton *> *columns = [NSMutableArray arrayWithObjects:_keyboardButton, _stickButton, _trackpadButton, _shiftButton, nil];
         [columns addObjectsFromArray:[quick subarrayWithRange:NSMakeRange(5, 5)]];
-        [columns addObjectsFromArray:@[_escapeButton, _tabButton]];
+        [columns addObjectsFromArray:@[_escapeButton, _tabButton, _runButton]];
         [columns addObjectsFromArray:[quick subarrayWithRange:NSMakeRange(0, 5)]];
         [columns addObject:_jumpButton];
         _columnButtons = columns;
@@ -289,8 +302,9 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         _trackpadButton.frame = CGRectMake(104, 0, 44, 44);
         _keyboardButton.frame = CGRectMake(156, 0, 44, 44);
         for (UIButton *button in _quickButtons) button.hidden = YES;
-        _escapeButton.hidden = _tabButton.hidden = _shiftButton.hidden = YES;
+        _escapeButton.hidden = _tabButton.hidden = _shiftButton.hidden = _runButton.hidden = YES;
         [self quickKeyUp:_shiftButton];
+        self.runLocked = NO;   // no button to turn it off
         return;
     }
     // The columns stand where the layout put them, whatever this view's
@@ -306,6 +320,9 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         button.layer.cornerRadius = button.frame.size.width / 2;
         BOOL fits = CGRectGetMaxY(button.frame) <= limit;
         if (!fits) [self quickKeyUp:button];
+        // Under the open keyboard the run goes on (chat while running); below
+        // the layout's own limit there is no button to stop it.
+        if (!fits && button == _runButton && !self.keyboardVisible) self.runLocked = NO;
         button.hidden = !fits;
     }
 }
@@ -334,6 +351,22 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
 - (void)releaseQuickKeys {
     for (UIButton *button in _quickButtons) [self quickKeyUp:button];
     for (UIButton *button in @[_jumpButton, _escapeButton, _tabButton, _shiftButton]) [self quickKeyUp:button];
+}
+- (void)stickDirection:(unsigned)direction pressed:(BOOL)pressed {
+    AKRunLockStick(&_runLock, direction, pressed, AKEmitStickKey, (__bridge void *)self);
+    if (!_runLock.locked && _runLocked) { _runLocked = NO; [self updateRunButton]; }
+}
+- (void)setRunLocked:(BOOL)locked {
+    if (_runLocked == locked) return;
+    _runLocked = locked;
+    AKRunLockSet(&_runLock, locked, AKEmitStickKey, (__bridge void *)self);
+    [self updateRunButton];
+    AKLog(@"touch run lock %s", locked ? "on" : "off");
+}
+- (void)toggleRunLock { self.runLocked = !self.runLocked; }
+- (void)updateRunButton {
+    _runButton.tintColor = _runLocked ? UIColor.systemCyanColor : UIColor.whiteColor;
+    _runButton.accessibilityValue = _runLocked ? @"On" : @"Off";
 }
 - (void)setStickEnabled:(BOOL)enabled {
     [self cancelTouches];
@@ -617,6 +650,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     if (self.keyboardVisible) AKLog(@"touch controls suspended reason=%@", notification ? notification.name : @"removed from window");
     [self cancelTouches];
     [self releaseQuickKeys];
+    self.runLocked = NO;
     _pad = (AKTrackpad){0};
     _camera = (AKTouchCamera){0};
     [_ignoredTouches removeAllObjects];
