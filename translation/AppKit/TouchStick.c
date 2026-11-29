@@ -49,3 +49,24 @@ void AKStickEnd(AKStick *stick, AKStickEmit emit, void *context) {
     AKStickSet(stick, 0, emit, context);
     memset(stick, 0, sizeof *stick);
 }
+
+static void AKRunLockForward(AKRunLock *lock, AKStickEmit emit, void *context) {
+    bool wanted = lock->locked || (lock->stick & AKStickUp);
+    if (wanted == lock->forward) return;
+    lock->forward = wanted;
+    emit(context, AKStickUp, wanted);
+}
+
+void AKRunLockSet(AKRunLock *lock, bool locked, AKStickEmit emit, void *context) {
+    lock->locked = locked;
+    AKRunLockForward(lock, emit, context);
+}
+
+void AKRunLockStick(AKRunLock *lock, unsigned direction, bool pressed, AKStickEmit emit, void *context) {
+    if (direction != AKStickUp && direction != AKStickLeft && direction != AKStickDown && direction != AKStickRight) return;
+    lock->stick = pressed ? lock->stick | direction : lock->stick & ~direction;
+    if (direction == AKStickUp) { AKRunLockForward(lock, emit, context); return; }
+    // Pulling back stops the run before going backwards.
+    if (direction == AKStickDown && pressed && lock->locked) AKRunLockSet(lock, false, emit, context);
+    emit(context, direction, pressed);
+}

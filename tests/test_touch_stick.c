@@ -14,6 +14,12 @@ static void emit(void *context, unsigned direction, bool pressed) {
     trace->held = pressed ? trace->held | direction : trace->held & ~direction;
     trace->events[trace->count++] = (Event){direction, pressed};
 }
+// The stick's keys through the run lock, as the touch controls route them.
+typedef struct { AKRunLock *lock; Trace *trace; } RunLockContext;
+static void AKRunLockStickEmit(void *context, unsigned direction, bool pressed) {
+    RunLockContext *both = context;
+    AKRunLockStick(both->lock, direction, pressed, emit, both->trace);
+}
 int main(void) {
     // Eight directions, diagonals as two keys; y grows downwards.
     assert(AKStickDirections(0, -40) == AKStickUp && AKStickDirections(0, 40) == AKStickDown);
@@ -65,5 +71,50 @@ int main(void) {
     AKStickMove(&stick, 0, 0, emit, &trace);
     AKStickEnd(&stick, emit, &trace);
     assert(trace.count == 2);
-    puts("touch stick: eight directions, dead zone, floating centre, release on lift and invalid traces: PASS");
+    // Run lock: forward held without a finger, merged with the stick.
+    AKRunLock lock = {0}; trace = (Trace){0};
+    AKRunLockSet(&lock, true, emit, &trace);
+    assert(trace.count == 1 && trace.events[0].direction == AKStickUp && trace.events[0].pressed && lock.forward);
+    AKRunLockSet(&lock, true, emit, &trace);   // again: nothing more
+    assert(trace.count == 1);
+    // The stick's own forward adds nothing, and its release keeps the run going.
+    AKRunLockStick(&lock, AKStickUp, true, emit, &trace);
+    AKRunLockStick(&lock, AKStickUp, false, emit, &trace);
+    assert(trace.count == 1 && trace.held == AKStickUp);
+    // Sideways passes through: running while strafing.
+    AKRunLockStick(&lock, AKStickLeft, true, emit, &trace);
+    assert(trace.held == (AKStickUp | AKStickLeft));
+    AKRunLockStick(&lock, AKStickLeft, false, emit, &trace);
+    assert(trace.held == AKStickUp);
+    // Pulling back turns the lock off: forward is released before back goes down.
+    AKRunLockStick(&lock, AKStickDown, true, emit, &trace);
+    assert(!lock.locked && trace.held == AKStickDown);
+    assert(!trace.events[trace.count - 2].pressed && trace.events[trace.count - 2].direction == AKStickUp);
+    AKRunLockStick(&lock, AKStickDown, false, emit, &trace);
+    assert(!trace.held && !lock.forward);
+    // Locking while the stick already holds forward presses nothing new; turning
+    // it off then keeps forward while the finger still holds it.
+    AKRunLockStick(&lock, AKStickUp, true, emit, &trace);
+    unsigned before = trace.count;
+    AKRunLockSet(&lock, true, emit, &trace);
+    AKRunLockSet(&lock, false, emit, &trace);
+    assert(trace.count == before && trace.held == AKStickUp);
+    AKRunLockStick(&lock, AKStickUp, false, emit, &trace);
+    assert(!trace.held);
+    // Turning the lock off releases forward; an unknown direction is ignored.
+    AKRunLockSet(&lock, true, emit, &trace);
+    AKRunLockStick(&lock, 3, true, emit, &trace);
+    AKRunLockStick(&lock, 0, true, emit, &trace);
+    AKRunLockSet(&lock, false, emit, &trace);
+    assert(!trace.held && !lock.forward && !lock.stick);
+    // Through a whole stick gesture: forward stays held after the finger lifts.
+    AKRunLockSet(&lock, true, emit, &trace);
+    AKStickBegin(&stick, 100, 100);
+    AKStickMove(&stick, 100, 50, (AKStickEmit)AKRunLockStickEmit, &(RunLockContext){&lock, &trace});
+    AKStickMove(&stick, 60, 60, (AKStickEmit)AKRunLockStickEmit, &(RunLockContext){&lock, &trace});
+    AKStickEnd(&stick, (AKStickEmit)AKRunLockStickEmit, &(RunLockContext){&lock, &trace});
+    assert(trace.held == AKStickUp && lock.locked);
+    AKRunLockSet(&lock, false, emit, &trace);
+    assert(!trace.held);
+    puts("touch stick: eight directions, dead zone, floating centre, release on lift and invalid traces; run lock merged with the stick: PASS");
 }

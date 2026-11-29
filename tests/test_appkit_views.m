@@ -670,6 +670,50 @@ int main(void) { @autoreleasepool {
     controls.trackpadEnabled = NO;
     assert(!controls.stickEnabled && !hostView.multipleTouchEnabled);
 
+    // Run lock: no button unless the profile asks for one, and then it takes
+    // no other button's place: it stands in the row the right side leaves free.
+    assert(![controls valueForKey:@"_runButton"]);
+    controls.runLocked = YES;
+    assert(!controls.runLocked && ![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
+    setenv("TOLKARA_TOUCH_RUN_LOCK", "1", 1);
+    AKTouchControls *running = [[AKTouchControls alloc] initWithFrame:CGRectMake(0, 0, 1376, 1032)];
+    unsetenv("TOLKARA_TOUCH_RUN_LOCK");
+    running.delegate = controls.delegate;
+    UIButton *run = [running valueForKey:@"_runButton"], *runEscape = [running valueForKey:@"_escapeButton"];
+    NSArray<UIButton *> *runQuick = [running valueForKey:@"_quickButtons"];
+    UIButton *runJump = [running valueForKey:@"_jumpButton"];
+    assert(run && run.hidden);
+    // An iPad, one column a side: above Escape, level with the keyboard button;
+    // every other button where it stands without the run lock.
+    AKTouchLayout runLayout = AKTouchLayoutFor(CGSizeMake(1376, 1032), UIEdgeInsetsMake(0, 0, 20, 0), CGRectNull);
+    running.layout = runLayout; [running layoutIfNeeded];
+    assert(!run.hidden && CGRectEqualToRect(run.frame, CGRectMake(1326, 276, 44, 44)));
+    assert(CGRectEqualToRect(runEscape.frame, runLayout.buttons[9]) && CGRectEqualToRect(runJump.frame, runLayout.buttons[16]) && !runJump.hidden);
+    for (UIButton *button in runQuick) assert(!button.hidden);
+    // An iPhone on its side, two columns a side: above key 1 in the inner column.
+    running.frame = CGRectMake(0, 0, 874, 402);
+    runLayout = AKTouchLayoutFor(CGSizeMake(874, 402), UIEdgeInsetsMake(0, 62, 20, 62), CGRectNull);
+    assert(runLayout.columns == 2);
+    running.layout = runLayout; [running layoutIfNeeded];
+    assert(!run.hidden && CGRectGetMidX(run.frame) == CGRectGetMidX(runQuick[0].frame) && CGRectGetMinY(run.frame) == CGRectGetMinY(runLayout.buttons[2]));
+    assert(CGRectGetMaxY(run.frame) < CGRectGetMinY(runQuick[0].frame) && CGRectEqualToRect(runQuick[0].frame, runLayout.buttons[11]) && !runJump.hidden);
+    // It holds W until turned off, once however often it is turned on.
+    running.runLocked = YES; running.runLocked = YES;
+    NSEvent *forward = next_input();
+    assert(forward.type == NSEventTypeKeyDown && forward.keyCode == 13 && [forward.characters isEqual:@"w"]);
+    assert(![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
+    // The iPhone Duo's strip has no free row: no button, and the run ends.
+    running.frame = CGRectMake(0, 0, 600, 480);
+    running.layout = AKTouchLayoutFor(CGSizeMake(600, 480), UIEdgeInsetsZero, CGRectMake(556, 0, 44, 480)); [running layoutIfNeeded];
+    forward = next_input();
+    assert(run.hidden && !running.runLocked && forward.type == NSEventTypeKeyUp && forward.keyCode == 13 && !runJump.hidden);
+    assert(![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
+    // Gamepad mode has its own buttons and no run lock.
+    setenv("TOLKARA_TOUCH_RUN_LOCK", "1", 1); setenv("TOLKARA_TOUCH_MODE", "gamepad", 1);
+    AKTouchControls *padControls = [[AKTouchControls alloc] initWithFrame:CGRectMake(0, 0, 600, 480)];
+    unsetenv("TOLKARA_TOUCH_RUN_LOCK"); unsetenv("TOLKARA_TOUCH_MODE");
+    assert(padControls.gamepad && ![padControls valueForKey:@"_runButton"]);
+
     // Windows are numbered once each; with none on screen, none is found.
     assert(window.windowNumber > 0 && other.windowNumber != window.windowNumber && panel.windowNumber != other.windowNumber);
     assert([NSWindow windowNumbersWithOptions:0].count == 0 && [NSWindow windowNumberAtPoint:CGPointMake(1, 1) belowWindowWithWindowNumber:0] == 0);
