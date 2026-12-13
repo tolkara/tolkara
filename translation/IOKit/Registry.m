@@ -237,6 +237,17 @@ CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef
     REAL(IORegistryEntryCreateCFProperty);
     configure();
     CFTypeRef value = real ? real(entry, key, allocator, options) : NULL;
+    // A Mac's GPU entry counts its cores; an iPad's has no such property. The
+    // count is the chip's, known from the GPU's own name.
+    if (!value && key && CFEqual(key, CFSTR("gpu-core-count")) && isGPU(entry)) {
+        NSString *name = MTLCreateSystemDefaultDevice().name ?: @"";
+        NSDictionary<NSString *, NSNumber *> *cores = @{@"Apple M5": @10, @"Apple M4": @10, @"Apple A19 Pro": @6, @"Apple A18 Pro": @6, @"Apple A17 Pro": @6};
+        NSString *chip = [name hasSuffix:@" GPU"] ? [name substringToIndex:name.length - 4] : name;
+        if (cores[chip]) {
+            trace([NSString stringWithFormat:@"CreateCFProperty %@ gpu-core-count -> %@ (the chip's)", className(entry), cores[chip]]);
+            return CFBridgingRetain(cores[chip]);
+        }
+    }
     if (!value && (value = machineIdentity(entry, key))) {
         trace([NSString stringWithFormat:@"CreateCFProperty %@ %@ -> this device's own identity", className(entry), keyName(key)]);
         return value;
