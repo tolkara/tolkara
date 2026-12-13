@@ -97,11 +97,14 @@ class ExperimentalGenericBuildTests(unittest.TestCase):
         # Built, but used only for a profile whose TOLKARA_ADAPTERS names it
         # (Cyberpunk 2077's); World of Warcraft keeps iOS's GameController.
         self.assertTrue((EXPERIMENTAL_OUT / 'Frameworks/akGameController.dylib').exists())
-        self.assertEqual(json.loads((EXPERIMENTAL_OUT / 'Guest/opt-in.json').read_text()), ['GameController'])
+        # MetalFX is absent and opt-in: unavailable only to a profile that names
+        # it (Cyberpunk 2077's); Path of Exile 2 gets iPadOS's MetalFX.
+        self.assertEqual(json.loads((EXPERIMENTAL_OUT / 'Guest/opt-in.json').read_text()), ['GameController', 'MetalFX'])
         profiles = {path.parent.name: json.loads(path.read_text()) for path in (ROOT / 'profiles').glob('*/profile.json')}
-        users = {name for name, profile in profiles.items()
-                 if 'GameController' in profile.get('environment', {}).get('TOLKARA_ADAPTERS', '').replace(',', ':').split(':')}
-        self.assertEqual(users, {'cyberpunk-2077'})
+        for leaf in ('GameController', 'MetalFX'):
+            users = {name for name, profile in profiles.items()
+                     if leaf in profile.get('environment', {}).get('TOLKARA_ADAPTERS', '').replace(',', ':').split(':')}
+            self.assertEqual(users, {'cyberpunk-2077'}, leaf)
 
 
 if __name__ == '__main__':
