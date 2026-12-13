@@ -701,12 +701,15 @@ static BOOL AKWindowInputDiagnostics(void) {
 }
 // The on-screen Shift: the left Shift key's press and release, and the
 // modifier on every mouse and key event while it is held.
-- (void)touchShift:(BOOL)pressed {
-    NSEventModifierFlags now = AKModifiersAfterKey(_mods, 0xE1, pressed);
+- (void)touchShift:(BOOL)pressed { [self touchModifier:0xE1 pressed:pressed]; }
+// The left Control, Shift or Option key, by its keyboard usage.
+- (void)touchModifier:(unsigned)usage pressed:(BOOL)pressed {
+    if (usage < 0xE0 || usage > 0xE2) return;
+    NSEventModifierFlags now = AKModifiersAfterKey(_mods, usage, pressed);
     if (now == _mods) return;
     _mods = now;
     NSEvent *event = [NSEvent new];
-    event.type = NSEventTypeFlagsChanged; event.window = self.nsWindow; event.keyCode = 56; event.modifierFlags = _mods;
+    event.type = NSEventTypeFlagsChanged; event.window = self.nsWindow; event.keyCode = (unsigned short[]){59, 56, 58}[usage - 0xE0]; event.modifierFlags = _mods;
     event.timestamp = NSProcessInfo.processInfo.systemUptime;
     [NSApp postEvent:event atStart:NO];
 }
@@ -854,7 +857,8 @@ static BOOL AKWindowInputDiagnostics(void) {
     unsigned reasons=(!_pointerInside?1:0) | (AKCursorIsHidden()?2:0) | (!_cursorView.image?4:0);
     // Camera mode touches the game where the finger is: no pointer is drawn,
     // except in a left drag, where the game shows what is being carried on it.
-    BOOL cameraMode=_touchCursorActive && _touchControls.trackpadEnabled && !_touchControls.cursorMode && !_pressedLeft;
+    // Gamepad mode aims with the pointer, so it stays.
+    BOOL cameraMode=_touchCursorActive && _touchControls.trackpadEnabled && !_touchControls.cursorMode && !_pressedLeft && !_touchControls.gamepad;
     _cursorView.hidden=!(_softwareCursor || _touchCursorActive || _rawCursorActive) || reasons!=0 || cameraMode;
     if(reasons!=_cursorVisibilityReasons) { _cursorVisibilityReasons=reasons; AKLog(@"cursor visibility hidden=%d outside=%d game_hidden=%d no_image=%d",reasons!=0,!!(reasons&1),!!(reasons&2),!!(reasons&4)); }
     [CATransaction commit];

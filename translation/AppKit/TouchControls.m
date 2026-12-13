@@ -2,6 +2,7 @@
 #import "TouchTrackpad.h"
 #import "TouchCamera.h"
 #import "TouchStick.h"
+#import "TouchGamepad.h"
 #import "AKSupport.h"
 #import <GameController/GameController.h>
 
@@ -84,7 +85,16 @@ AKTouchLayout AKTouchLayoutFor(CGSize size, UIEdgeInsets safe, CGRect strip) {
     AKTrackpad _pad;
     BOOL _linearPointer;
     AKTouchCamera _camera;
-    BOOL _cameraProfile;   // the profile asks for camera mode: the hand button switches modes
+    BOOL _cameraProfile;   // the profile asks for camera or gamepad mode: the hand button switches modes
+    // Gamepad mode (TouchGamepad.h): the columns are a controller's buttons,
+    // and outside cursor mode the right half of the game is the right stick.
+    BOOL _gamepad;
+    AKPadBinding _padBindings[AKPadButtonCount];
+    NSArray<UIButton *> *_padButtons;
+    unsigned _padHeld;   // bit i: button i's input is held
+    __weak UITouch *_aimTouch;
+    CGPoint _aimOrigin, _aimPoint;
+    UIView *_aimBase, *_aimKnob;
     AKStick _stick;
     // UIKit keeps a touch's object for its lifetime. The stick's touch, and
     // left-half touches that arrive while it is held, never reach the trackpad.
@@ -152,7 +162,7 @@ static void AKEmitStick(void *context, unsigned direction, bool pressed) {
 // Buttons that hold a key while touched, by tag: macOS key codes of a US
 // keyboard's 1 to 9 and 0, then Space (Jump), Escape and Tab.
 static const unsigned short AKQuickKeyCodes[] = {18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 49, 53, 48};
-enum { AKJumpTag = 10, AKEscapeTag, AKTabTag, AKShiftTag };
+enum { AKJumpTag = 10, AKEscapeTag, AKTabTag, AKShiftTag, AKPadTag = 100 };
 static NSString *AKQuickKeyCharacters(NSInteger index) {
     if (index >= AKJumpTag) return @[@" ", @"\x1b", @"\t"][index - AKJumpTag];
     return [NSString stringWithFormat:@"%ld", (long)(index + 1) % 10];
@@ -186,6 +196,24 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     return button;
 }
 
+// A controller button: its symbol, or its name where it has none.
+- (UIButton *)padButton:(NSInteger)index {
+    static NSString *const symbols[AKPadButtonCount] = {
+        nil, nil, nil, @"dpad.up.filled", @"dpad.left.filled", @"dpad.right.filled", @"dpad.down.filled",
+        @"line.3.horizontal", nil, nil, nil, @"triangle", @"square", @"circle", @"xmark"};
+    static NSString *const titles[AKPadButtonCount] = {
+        @"L2", @"L1", @"L3", @"Up", @"Left", @"Right", @"Down", @"Options", @"R2", @"R1", @"R3", @"Triangle", @"Square", @"Circle", @"Cross"};
+    UIButton *button = [self heldKeyButtonWithSymbol:symbols[index] ?: @"circle" label:titles[index] tag:AKPadTag + index];
+    if (!symbols[index] || ![UIImage systemImageNamed:symbols[index]]) {
+        [button setImage:nil forState:UIControlStateNormal];
+        [button setTitle:titles[index].length > 2 ? [titles[index] substringToIndex:1] : titles[index] forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    }
+    button.accessibilityIdentifier = [@"tolkara.pad." stringByAppendingString:titles[index].lowercaseString];
+    button.hidden = YES;
+    return button;
+}
+
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
         self.layer.zPosition = 100001;
@@ -196,7 +224,8 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         _keyboardButton = [self buttonWithSymbol:@"keyboard" label:@"Show keyboard" action:@selector(toggleKeyboard)];
         _keyboardButton.accessibilityIdentifier = @"tolkara.keyboard";
         const char *mode = getenv("TOLKARA_TOUCH_MODE");
-        _cameraProfile = mode && !strcmp(mode, "camera");
+        _gamepad = mode && !strcmp(mode, "gamepad");
+        _cameraProfile = _gamepad || (mode && !strcmp(mode, "camera"));
         _trackpadButton = [self buttonWithSymbol:@"hand.draw" label:@"Enable touch trackpad" action:@selector(toggleTrackpad)];
         _trackpadButton.accessibilityIdentifier = @"tolkara.trackpad";
         _trackpadButton.accessibilityHint = @"One finger moves the pointer; tap to click. Double-tap and hold for the right button, or with Shift held for a left drag. Hold one finger or tap two for right click. Two fingers scroll. Three fingers tap for middle click. Long-press this button for mouse buttons.";
@@ -246,6 +275,17 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         [columns addObjectsFromArray:@[_escapeButton, _tabButton]];
         [columns addObjectsFromArray:[quick subarrayWithRange:NSMakeRange(0, 5)]];
         [columns addObject:_jumpButton];
+        if (_gamepad) {
+            AKPadBindings(getenv("TOLKARA_TOUCH_GAMEPAD"), _padBindings);
+            NSMutableArray<UIButton *> *pad = [NSMutableArray new];
+            for (NSInteger i = 0; i < AKPadButtonCount; i++) [pad addObject:[self padButton:i]];
+            _padButtons = pad;
+            // The left side from the top: keyboard, cursor mode, L2, L1, L3 and
+            // the arrows; the right side: Options, R2, R1, R3 and the shapes.
+            columns = [NSMutableArray arrayWithObjects:_keyboardButton, _trackpadButton, nil];
+            [columns addObjectsFromArray:pad];
+            _stickButton.hidden = _jumpButton.hidden = YES;
+        }
         _columnButtons = columns;
         _linearPointer = !AKPointerAccelerationEnabled();
         NSNumber *saved = [NSUserDefaults.standardUserDefaults objectForKey:AKTouchTrackpadDefaultsKey];
@@ -255,7 +295,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         _cursorMode = !_cameraProfile || [NSUserDefaults.standardUserDefaults boolForKey:AKTouchCursorModeDefaultsKey];
         self.trackpadEnabled = _cameraProfile || (saved ? saved.boolValue : phone);
         NSNumber *savedStick = [NSUserDefaults.standardUserDefaults objectForKey:AKTouchStickDefaultsKey];
-        self.stickEnabled = self.trackpadEnabled && (savedStick ? savedStick.boolValue : phone);
+        self.stickEnabled = _gamepad || (self.trackpadEnabled && (savedStick ? savedStick.boolValue : phone));
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(suspendInput:) name:UIApplicationWillResignActiveNotification object:nil];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowResigned:) name:UIWindowDidResignKeyNotification object:nil];
         // iOS hides its keyboard while a hardware keyboard is connected (a
@@ -274,6 +314,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     return NO;
 }
 - (BOOL)vertical { return _layout.columns > 0; }
+- (BOOL)gamepad { return _gamepad; }
 - (void)setLayout:(AKTouchLayout)layout {
     if (!memcmp(&_layout, &layout, sizeof layout)) return;
     _layout = layout;
@@ -291,6 +332,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         for (UIButton *button in _quickButtons) button.hidden = YES;
         _escapeButton.hidden = _tabButton.hidden = _shiftButton.hidden = YES;
         [self quickKeyUp:_shiftButton];
+        for (UIButton *button in _padButtons) { [self quickKeyUp:button]; button.hidden = YES; }
         return;
     }
     // The columns stand where the layout put them, whatever this view's
@@ -308,6 +350,19 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         if (!fits) [self quickKeyUp:button];
         button.hidden = !fits;
     }
+    // A controller needs all four arrows. Where the left column is too short
+    // for its nine buttons at the usual size (the iPhone Duo's strip), they
+    // stand closer, 4 points apart and no smaller than 30.
+    if (_gamepad && _layout.columns == 1 && _padButtons[AKPadDown].hidden) {
+        CGFloat top = CGRectGetMinY(_layout.buttons[0]), centre = CGRectGetMidX(_layout.buttons[0]);
+        CGFloat pitch = floor((limit - top + 4) / AKTouchLeftButtons), size = pitch - 4;
+        if (size >= 30) for (NSUInteger i = 0; i < AKTouchLeftButtons; i++) {
+            UIButton *button = _columnButtons[i];
+            button.frame = CGRectMake(floor(centre - size / 2), top + i * pitch, size, size);
+            button.layer.cornerRadius = size / 2;
+            button.hidden = NO;
+        }
+    }
 }
 - (void)setShiftHeld:(BOOL)held {
     if (_shiftHeld == held) return;
@@ -315,7 +370,30 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     _shiftButton.tintColor = held ? UIColor.systemCyanColor : UIColor.whiteColor;
     [self.delegate touchShift:held];
 }
+// A controller button holds its key, mouse button or modifier while touched.
+- (void)padButton:(NSInteger)index pressed:(BOOL)pressed {
+    if (index < 0 || index >= AKPadButtonCount) return;
+    unsigned bit = 1u << index;
+    if (!(_padHeld & bit) == !pressed) return;
+    _padHeld ^= bit;
+    _padButtons[index].tintColor = pressed ? UIColor.systemCyanColor : UIColor.whiteColor;
+    AKPadBinding binding = _padBindings[index];
+    switch (binding.kind) {
+        case AKPadKey: {
+            unichar character = (unichar)binding.character;
+            [self.delegate touchKey:binding.code characters:[NSString stringWithCharacters:&character length:1] pressed:pressed];
+            break;
+        }
+        case AKPadMouse: [self button:binding.code pressed:pressed]; break;
+        case AKPadModifier:
+            if (binding.code == 0xE1) [self setShiftHeld:pressed];
+            else [self.delegate touchModifier:binding.code pressed:pressed];
+            break;
+        case AKPadNothing: break;
+    }
+}
 - (void)quickKeyDown:(UIButton *)button {
+    if (button.tag >= AKPadTag) { [self padButton:button.tag - AKPadTag pressed:YES]; return; }
     if (button.tag == AKShiftTag) { [self setShiftHeld:YES]; return; }
     if (button.tag < 0 || button.tag > AKTabTag) return;
     unsigned bit = 1u << button.tag;
@@ -324,6 +402,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     [self.delegate touchKey:AKQuickKeyCodes[button.tag] characters:AKQuickKeyCharacters(button.tag) pressed:YES];
 }
 - (void)quickKeyUp:(UIButton *)button {
+    if (button.tag >= AKPadTag) { [self padButton:button.tag - AKPadTag pressed:NO]; return; }
     if (button.tag == AKShiftTag) { [self setShiftHeld:NO]; return; }
     if (button.tag < 0 || button.tag > AKTabTag) return;
     unsigned bit = 1u << button.tag;
@@ -334,6 +413,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
 - (void)releaseQuickKeys {
     for (UIButton *button in _quickButtons) [self quickKeyUp:button];
     for (UIButton *button in @[_jumpButton, _escapeButton, _tabButton, _shiftButton]) [self quickKeyUp:button];
+    for (UIButton *button in _padButtons) [self quickKeyUp:button];
 }
 - (void)setStickEnabled:(BOOL)enabled {
     [self cancelTouches];
@@ -366,11 +446,13 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
 // touches turn the camera, a cyan pointer in cursor mode.
 - (void)updateTrackpadButton {
     if (_cameraProfile) {
-        [_trackpadButton setImage:[UIImage systemImageNamed:_cursorMode ? @"cursorarrow" : @"rotate.3d"] forState:UIControlStateNormal];
+        [_trackpadButton setImage:[UIImage systemImageNamed:_cursorMode ? @"cursorarrow" : _gamepad ? @"gamecontroller" : @"rotate.3d"] forState:UIControlStateNormal];
         _trackpadButton.tintColor = _cursorMode ? UIColor.systemCyanColor : UIColor.whiteColor;
         _trackpadButton.accessibilityLabel = @"Cursor mode";
         _trackpadButton.accessibilityValue = _cursorMode ? @"On" : @"Off";
-        _trackpadButton.accessibilityHint = _cursorMode ? @"One finger moves the pointer; tap to click. Turn off for camera mode." :
+        _trackpadButton.accessibilityHint = _cursorMode ? (_gamepad ? @"One finger moves the pointer; tap to click. Turn off for the two sticks." :
+                                                           @"One finger moves the pointer; tap to click. Turn off for camera mode.") :
+            _gamepad ? @"The left half of the game is the left stick and the right half the right stick, which aims. Turn on for a pointer." :
             @"Slide one finger to turn the camera; tap to right-click where you touch. With Shift held, slide to drag with the left button. Two fingers scroll or tap to left-click. Turn on for a pointer.";
         return;
     }
@@ -486,15 +568,27 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
             if (over) _stickTouch = nil;
             continue;
         }
+        if (touch == _aimTouch) {
+            [self aimPhase:touch.phase at:point];
+            if (over) _aimTouch = nil;
+            continue;
+        }
         if ([_ignoredTouches containsObject:touch]) {
             if (over) [_ignoredTouches removeObject:touch];
             continue;
         }
         if (over) continue;
         // Where a touch lands decides its half for the rest of its life.
-        if (touch.phase == UITouchPhaseBegan && self.stickEnabled && point.x < host.bounds.size.width / 2) {
+        // In gamepad mode the sticks give way to the trackpad in cursor mode.
+        BOOL sticks = _gamepad ? !_cursorMode : self.stickEnabled;
+        if (touch.phase == UITouchPhaseBegan && sticks && point.x < host.bounds.size.width / 2) {
             if (_stickTouch) [_ignoredTouches addObject:touch];
             else { _stickTouch = touch; [self stickPhase:UITouchPhaseBegan at:point]; }
+            continue;
+        }
+        if (touch.phase == UITouchPhaseBegan && sticks && _gamepad) {
+            if (_aimTouch) [_ignoredTouches addObject:touch];
+            else { _aimTouch = touch; [self aimPhase:UITouchPhaseBegan at:point]; }
             continue;
         }
         center.x += point.x; center.y += point.y; count++;
@@ -576,19 +670,47 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     else AKStickMove(&_stick, point.x, point.y, AKEmitStick, (__bridge void *)self);
     [self drawStick];
 }
+// The right stick: the pointer goes to a point around the middle of the game
+// in the stick's direction, and stays there when the finger lifts.
+- (void)aimPhase:(UITouchPhase)phase at:(CGPoint)point {
+    UIView *host = self.gameView ?: self.superview;
+    BOOL over = phase == UITouchPhaseEnded || phase == UITouchPhaseCancelled;
+    if (phase == UITouchPhaseBegan) _aimOrigin = point;
+    if (!over) {
+        _aimPoint = point;
+        double x, y;
+        if (AKPadAim(point.x - _aimOrigin.x, point.y - _aimOrigin.y, host.bounds.size.width, host.bounds.size.height, &x, &y)) {
+            [self flushReleases];
+            [self.delegate touchPointAt:CGPointMake(x, y)];
+        }
+    }
+    if (!_aimBase) {
+        _aimBase = [self stickCircle:2 * AKStickRadius alpha:0.25];
+        _aimKnob = [self stickCircle:48 alpha:0.45];
+    }
+    [self placeStick:_aimBase knob:_aimKnob in:host];
+    _aimBase.hidden = _aimKnob.hidden = over;
+    if (over) return;
+    // The knob stays within the rim, as the aim's reach does.
+    CGFloat dx = _aimPoint.x - _aimOrigin.x, dy = _aimPoint.y - _aimOrigin.y, distance = hypot(dx, dy);
+    CGFloat scale = distance > AKStickRadius ? AKStickRadius / distance : 1;
+    _aimBase.center = _aimOrigin;
+    _aimKnob.center = CGPointMake(_aimOrigin.x + dx * scale, _aimOrigin.y + dy * scale);
+}
+// In the game's view and its coordinates, below these buttons.
+- (void)placeStick:(UIView *)base knob:(UIView *)knob in:(UIView *)host {
+    if (base.superview == host) return;
+    if (self.superview == host) [host insertSubview:base belowSubview:self];
+    else [host addSubview:base];
+    [host insertSubview:knob aboveSubview:base];
+}
 // Drawn under the buttons where the finger landed; it never takes touches.
 - (void)drawStick {
     if (!_stickBase) {
         _stickBase = [self stickCircle:2 * AKStickRadius alpha:0.25];
         _stickKnob = [self stickCircle:48 alpha:0.45];
     }
-    // In the game's view and its coordinates, below these buttons.
-    UIView *host = self.gameView ?: self.superview;
-    if (_stickBase.superview != host) {
-        if (self.superview == host) [host insertSubview:_stickBase belowSubview:self];
-        else [host addSubview:_stickBase];
-        [host insertSubview:_stickKnob aboveSubview:_stickBase];
-    }
+    [self placeStick:_stickBase knob:_stickKnob in:self.gameView ?: self.superview];
     _stickBase.hidden = _stickKnob.hidden = !_stick.active;
     if (!_stick.active) return;
     _stickBase.center = CGPointMake(_stick.originX, _stick.originY);
@@ -606,6 +728,7 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     if (_stickTouch) [_ignoredTouches addObject:_stickTouch];
     _stickTouch = nil;
     if (_stick.active) [self stickPhase:UITouchPhaseCancelled at:CGPointZero];
+    if (_aimTouch) { [_ignoredTouches addObject:_aimTouch]; _aimTouch = nil; [self aimPhase:UITouchPhaseCancelled at:CGPointZero]; }
     [self flushReleases];
     _trace.active = NO;
 }

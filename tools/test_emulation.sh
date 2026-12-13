@@ -11,6 +11,8 @@ build/emulation/test_touch_trackpad
 "${CC[@]}" -Itranslation/AppKit translation/AppKit/TouchCamera.c translation/AppKit/TouchTrackpad.c tests/test_touch_camera.c -o build/emulation/test_touch_camera
 build/emulation/test_touch_camera
 "${CC[@]}" -Itranslation/AppKit translation/AppKit/TouchStick.c tests/test_touch_stick.c -o build/emulation/test_touch_stick
+"${CC[@]}" -Itranslation/AppKit translation/AppKit/TouchGamepad.c tests/test_touch_gamepad.c -o build/emulation/test_touch_gamepad
+build/emulation/test_touch_gamepad
 build/emulation/test_touch_stick
 "${CC[@]}" runtime/GuestWaitTrace.c tests/test_wait_trace.c -o build/emulation/test_wait_trace
 build/emulation/test_wait_trace
