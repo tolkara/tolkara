@@ -559,6 +559,18 @@ static void install_resolving_symlinks(void) {
         }));
     }
 }
+// iPadOS's NSBundle does not look for a bundle's executable in Contents/MacOS:
+// for the application's own bundle the answer is the file that was started.
+static NSString *(*original_executable_path)(id,SEL);
+static NSString *guest_bundle_executable_path(NSBundle *receiver, SEL selector) {
+    if (receiver==guest_bundle && guest.path[0]) return @(guest.path);
+    return original_executable_path(receiver,selector);
+}
+static NSURL *(*original_executable_url)(id,SEL);
+static NSURL *guest_bundle_executable_url(NSBundle *receiver, SEL selector) {
+    if (receiver==guest_bundle && guest.path[0]) return [NSURL fileURLWithPath:@(guest.path) isDirectory:NO];
+    return original_executable_url(receiver,selector);
+}
 static CFBundleRef guest_cf_main_bundle(void) {
     if (guest_cf_bundle) return guest_cf_bundle;
     return CFBundleGetMainBundle();
@@ -1965,6 +1977,10 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
                 original_main_bundle=(void *)method_setImplementation(method,(IMP)guest_main_bundle);
             }
             install_resolving_symlinks();
+            if (!original_executable_path) {
+                original_executable_path=(void *)method_setImplementation(class_getInstanceMethod(NSBundle.class,@selector(executablePath)),(IMP)guest_bundle_executable_path);
+                original_executable_url=(void *)method_setImplementation(class_getInstanceMethod(NSBundle.class,@selector(executableURL)),(IMP)guest_bundle_executable_url);
+            }
         }
     }
     char error[2048]; bool ok=false; GFStats stats;
