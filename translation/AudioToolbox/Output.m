@@ -135,10 +135,26 @@ OSStatus AudioUnitGetProperty(AudioUnit unit,AudioUnitPropertyID property,AudioU
     }
     AKLogC("audio get property=%u scope=%u element=%u status=%d",(unsigned)property,(unsigned)scope,(unsigned)element,(int)s);return s;
 }
+// Diagnostic: with TOLKARA_NO_AUDIO_OUTPUT=1 an output unit is set up but never
+// initialized or started, so nothing is played and its render callback never
+// runs. A simulator started without its window has no audio service, and the
+// system ends the process that initializes a unit there; an application that
+// insists on an output device (Path of Exile 2 does) can still be started.
+static bool AKNoAudioOutput(void) { static int off=-1; if(off<0) off=getenv("TOLKARA_NO_AUDIO_OUTPUT")!=NULL; return off; }
 OSStatus AudioUnitInitialize(AudioUnit unit) {
+    if(AKNoAudioOutput()) { AKLogC("audio initialize skipped (TOLKARA_NO_AUDIO_OUTPUT)"); return 0; }
     OSStatus (*f)(AudioUnit)=native(__func__);OSStatus s=f?f(unit):-4;AKLogC("audio initialize status=%d",(int)s);return s;
 }
+OSStatus AudioUnitUninitialize(AudioUnit unit) {
+    if(AKNoAudioOutput()) return 0;
+    OSStatus (*f)(AudioUnit)=native(__func__);return f?f(unit):-4;
+}
+OSStatus AudioOutputUnitStop(AudioUnit unit) {
+    if(AKNoAudioOutput()) return 0;
+    OSStatus (*f)(AudioUnit)=native(__func__);return f?f(unit):-4;
+}
 OSStatus AudioOutputUnitStart(AudioUnit unit) {
+    if(AKNoAudioOutput()) { AKLogC("audio start skipped (TOLKARA_NO_AUDIO_OUTPUT)"); return 0; }
     OSStatus (*f)(AudioUnit)=native(__func__);OSStatus s=f?f(unit):-4;AKLogC("audio start status=%d",(int)s);
     AVAudioSession *session=AVAudioSession.sharedInstance;
     AKLog(@"audio route types=%@ volume=%.2f sample_rate=%.0f channels=%lu",[session.currentRoute.outputs valueForKey:@"portType"],session.outputVolume,session.sampleRate,(unsigned long)session.outputNumberOfChannels);
