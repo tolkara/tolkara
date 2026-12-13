@@ -83,42 +83,33 @@ about 148 MB of prepared memory, 43 s per launch on an iPad Pro M5.
 ## Touch controls
 
 On an iPhone, or an iPad with On-Screen Controls switched on, the columns
-beside the game are a controller's buttons (gamepad mode, `docs/TOUCH_INPUT.md`).
-The macOS client reads controllers only through Steam, which is not on the
-device, so each button sends a key or a mouse button and the game keeps its
-keyboard and mouse interface. Choose WASD movement in the game.
+beside the game hold the game's keys and mouse buttons, each button labelled
+with what it sends (keys mode, `docs/TOUCH_INPUT.md`). The macOS client has no
+controller input, with or without Steam, so the game keeps its keyboard and
+mouse interface. Choose WASD movement in the game.
 
-| Button | Sends | What the game does with it by default |
-| --- | --- | --- |
-| Left stick (left half) | W A S D | Move |
-| Right stick (right half) | Pointer around the character | Aim |
-| Cross | Left mouse button | Skill 1, and interact or pick up |
-| Circle | Space | Dodge roll |
-| Square | Q | Skill 4 |
-| Triangle | E | Skill 5 |
-| R1 | Right mouse button | Skill 3 |
-| R2 | R | Skill 6 |
-| R3 | Middle mouse button | Skill 2 |
-| L1 | T | Skill 7 |
-| L2 | Control (held) | Second set: with Square, Triangle, R2, L1 or L3 it is skill 9 to 13 |
-| L3 | F | Skill 8 |
-| Left | 1 | Flask 1 (life) |
-| Right | 2 | Flask 2 (mana) |
-| Down | Tab | Map |
-| Up | I | Inventory |
-| Options | Escape | Menu, and closes panels |
+| Left column, from the top | The game's default use | Right column, from the top | The game's default use |
+| --- | --- | --- | --- |
+| Keyboard | | Esc | Menu, closes panels |
+| Pointer or sticks | | Q | Skill 4 |
+| Ctrl (held) | Second set: with Q, E, R, T or F it is skill 9 to 13 | E | Skill 5 |
+| T | Skill 7 | R | Skill 6 |
+| F | Skill 8 | MMB | Skill 2 |
+| 1 | Flask 1 (life) | RMB | Skill 3 |
+| 2 | Flask 2 (mana) | Space | Dodge roll |
+| I | Inventory | LMB | Skill 1, and interact or pick up |
+| Tab | Map | | |
+
+The left half of the game is a stick for W, A, S and D; the right half is a
+stick that puts the pointer around the character, to aim.
 
 The keys are the game's defaults for WASD movement, read from the settings
 file the game writes (`Preferences/poe2_production_Config.ini`,
-`[WASD_ACTION_KEYS]`). The buttons follow what guides give for the game's
-controller layout on other systems where they agree: Cross interacts, Circle
-rolls, L2 holds the second set of skills, Left and Right are the flasks and
-Down is the map. The guides disagree about the rest, and Options is Escape
-here, not the inventory, because nothing else closes a panel.
+`[WASD_ACTION_KEYS]`).
 
 What a key does is the game's own binding (Options, Input). To change one, edit `TOLKARA_TOUCH_GAMEPAD` in `profile.json` or rebind the key
 in the game. The controller button in the left column switches to a pointer
-for menus. Tested only on our own test screen in the iPhone Duo simulator,
+for menus; there, a double tap and slide drags with the left button. Tested only on our own test screen in the iPhone Duo simulator,
 not yet in the game.
 
 ## Online game and account risk

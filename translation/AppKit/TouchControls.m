@@ -89,6 +89,8 @@ AKTouchLayout AKTouchLayoutFor(CGSize size, UIEdgeInsets safe, CGRect strip) {
     // Gamepad mode (TouchGamepad.h): the columns are a controller's buttons,
     // and outside cursor mode the right half of the game is the right stick.
     BOOL _gamepad;
+    BOOL _keyLabels;    // "keys" mode: each button shows the key or mouse button it sends
+    BOOL _leftDrag;     // the profile's touch drag uses the left button (TOLKARA_TOUCH_DRAG=left)
     AKPadBinding _padBindings[AKPadButtonCount];
     NSArray<UIButton *> *_padButtons;
     unsigned _padHeld;   // bit i: button i's input is held
@@ -196,6 +198,23 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     return button;
 }
 
+// What a button sends, as a keyboard would print it: Q, 1, Space, Ctrl, LMB.
+- (NSString *)keyLabel:(AKPadBinding)binding {
+    switch (binding.kind) {
+        case AKPadMouse: return @[@"LMB", @"RMB", @"MMB"][MIN(binding.code, 2)];
+        case AKPadModifier: return binding.code == 0xE0 ? @"Ctrl" : binding.code == 0xE1 ? @"Shift" : @"Alt";
+        case AKPadKey:
+            switch (binding.character) {
+                case ' ': return @"Space";
+                case 0x1b: return @"Esc";
+                case '\t': return @"Tab";
+                case '\r': return @"Enter";
+                default: return [NSString stringWithFormat:@"%c", toupper(binding.character)];
+            }
+        case AKPadNothing: break;
+    }
+    return @"";
+}
 // A controller button: its symbol, or its name where it has none.
 - (UIButton *)padButton:(NSInteger)index {
     static NSString *const symbols[AKPadButtonCount] = {
@@ -204,10 +223,14 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
     static NSString *const titles[AKPadButtonCount] = {
         @"L2", @"L1", @"L3", @"Up", @"Left", @"Right", @"Down", @"Options", @"R2", @"R1", @"R3", @"Triangle", @"Square", @"Circle", @"Cross"};
     UIButton *button = [self heldKeyButtonWithSymbol:symbols[index] ?: @"circle" label:titles[index] tag:AKPadTag + index];
-    if (!symbols[index] || ![UIImage systemImageNamed:symbols[index]]) {
+    NSString *key = _keyLabels ? [self keyLabel:_padBindings[index]] : nil;
+    if (key || !symbols[index] || ![UIImage systemImageNamed:symbols[index]]) {
+        NSString *title = key ?: titles[index].length > 2 ? [titles[index] substringToIndex:1] : titles[index];
         [button setImage:nil forState:UIControlStateNormal];
-        [button setTitle:titles[index].length > 2 ? [titles[index] substringToIndex:1] : titles[index] forState:UIControlStateNormal];
-        button.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+        [button setTitle:title forState:UIControlStateNormal];
+        button.titleLabel.font = [UIFont systemFontOfSize:title.length > 2 ? 11 : 14 weight:UIFontWeightSemibold];
+        button.titleLabel.adjustsFontSizeToFitWidth = YES;
+        if (key) button.accessibilityLabel = key;
     }
     button.accessibilityIdentifier = [@"tolkara.pad." stringByAppendingString:titles[index].lowercaseString];
     button.hidden = YES;
@@ -224,7 +247,11 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         _keyboardButton = [self buttonWithSymbol:@"keyboard" label:@"Show keyboard" action:@selector(toggleKeyboard)];
         _keyboardButton.accessibilityIdentifier = @"tolkara.keyboard";
         const char *mode = getenv("TOLKARA_TOUCH_MODE");
-        _gamepad = mode && !strcmp(mode, "gamepad");
+        // "keys" is gamepad mode with each button labelled by what it sends.
+        _keyLabels = mode && !strcmp(mode, "keys");
+        _gamepad = _keyLabels || (mode && !strcmp(mode, "gamepad"));
+        const char *drag = getenv("TOLKARA_TOUCH_DRAG");
+        _leftDrag = drag && !strcmp(drag, "left");
         _cameraProfile = _gamepad || (mode && !strcmp(mode, "camera"));
         _trackpadButton = [self buttonWithSymbol:@"hand.draw" label:@"Enable touch trackpad" action:@selector(toggleTrackpad)];
         _trackpadButton.accessibilityIdentifier = @"tolkara.trackpad";
@@ -636,12 +663,12 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
         UIView *host = self.gameView ?: self.superview;
         _camera.anchored = host != nil;
         _camera.anchorX = host.bounds.size.width / 2; _camera.anchorY = host.bounds.size.height / 2;
-        _camera.left = _shiftHeld;
+        _camera.left = _shiftHeld || _leftDrag;
         AKTouchCameraUpdate(&_camera, fingers, center.x, center.y, time, AKEmitTouch, (__bridge void *)self);
         return;
     }
     if (!fingers && !_pad.fingers && !_pad.dragging) return;
-    _pad.leftDrag = _shiftHeld;
+    _pad.leftDrag = _shiftHeld || _leftDrag;
     _pad.linear = _linearPointer;
     AKTrackpadUpdate(&_pad, fingers, center.x, center.y, time, AKEmitTouch, (__bridge void *)self);
     [_holdTimer invalidate]; _holdTimer = nil;
