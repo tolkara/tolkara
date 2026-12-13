@@ -525,6 +525,21 @@ static NSBundle *guest_main_bundle(id receiver, SEL selector) {
     if (guest_bundle && inside(__builtin_return_address(0),1)) return guest_bundle;
     return original_main_bundle(receiver,selector);
 }
+// -[NSString stringByResolvingSymlinksInPath] has one answer per file on a Mac,
+// where a home directory has no symbolic link in its path. An iPad app's
+// container is under /var, a link to /private/var, and there the method turns
+// "/var/x" into "/private/var/x" and "/private/var/x" back into "/var/x": two
+// names of one folder never compare equal after it, which an application does
+// to tell whether it runs from the place it installed itself to. For the
+// application the answer is always the name without /private.
+static NSString *(*original_resolving_symlinks)(id,SEL);
+static NSString *guest_resolving_symlinks(NSString *receiver, SEL selector) {
+    NSString *resolved=original_resolving_symlinks(receiver,selector);
+    if (!inside(__builtin_return_address(0),1)) return resolved;
+    for (NSString *prefix in @[@"/private/var/",@"/private/tmp/"])
+        if ([resolved hasPrefix:prefix]) return [resolved substringFromIndex:8];
+    return resolved;
+}
 static CFBundleRef guest_cf_main_bundle(void) {
     if (guest_cf_bundle) return guest_cf_bundle;
     return CFBundleGetMainBundle();
@@ -1930,6 +1945,9 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
                 Method method=class_getClassMethod(NSBundle.class,@selector(mainBundle));
                 original_main_bundle=(void *)method_setImplementation(method,(IMP)guest_main_bundle);
             }
+            Method resolving=class_getInstanceMethod(NSString.class,@selector(stringByResolvingSymlinksInPath));
+            if (resolving && !original_resolving_symlinks)
+                original_resolving_symlinks=(void *)method_setImplementation(resolving,(IMP)guest_resolving_symlinks);
         }
     }
     char error[2048]; bool ok=false; GFStats stats;
