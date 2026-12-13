@@ -540,6 +540,11 @@ xcrun clang -fobjc-arc -Wno-deprecated-declarations -Wall -Wextra -Werror \
     launcher/App/AppLibrary.m launcher/Download/GameDownload.m launcher/Download/BlizzardContent.c launcher/Download/ZipArchive.c -Ilauncher/Download -lz runtime/GuestModule.m runtime/GuestMemory.c runtime/GuestImage.c tests/test_app_library.m \
     -o build/emulation/test_app_library
 build/emulation/test_app_library build/emulation/module_fixture
+# The host's operator new and delete for an application that defines its own.
+# UBSan only: AddressSanitizer replaces the very functions under test.
+xcrun clang++ -std=c++17 -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -Iruntime \
+    runtime/GuestOperatorNew.cpp tests/test_operator_new.cpp -o build/emulation/test_operator_new
+build/emulation/test_operator_new
 xcrun clang -fobjc-arc -Wall -Wextra -Werror \
     -O1 -g -fsanitize=address,undefined -Iruntime -framework Foundation \
     runtime/GuestStubs.m runtime/GuestStubsArm64.S tests/test_guest_stubs.m \
