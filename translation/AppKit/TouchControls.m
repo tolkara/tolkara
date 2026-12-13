@@ -280,10 +280,13 @@ static NSString *AKQuickKeyCharacters(NSInteger index) {
             NSMutableArray<UIButton *> *pad = [NSMutableArray new];
             for (NSInteger i = 0; i < AKPadButtonCount; i++) [pad addObject:[self padButton:i]];
             _padButtons = pad;
-            // The left side from the top: keyboard, cursor mode, L2, L1, L3 and
-            // the arrows; the right side: Options, R2, R1, R3 and the shapes.
+            // The left side from the top: keyboard, cursor mode, L1, L2, L3 and
+            // the arrows; the right side: Options, R1, R2, R3 and the shapes.
+            static const unsigned char order[AKPadButtonCount] = {
+                AKPadL1, AKPadL2, AKPadL3, AKPadUp, AKPadLeft, AKPadRight, AKPadDown,
+                AKPadOptions, AKPadR1, AKPadR2, AKPadR3, AKPadTriangle, AKPadSquare, AKPadCircle, AKPadCross};
             columns = [NSMutableArray arrayWithObjects:_keyboardButton, _trackpadButton, nil];
-            [columns addObjectsFromArray:pad];
+            for (unsigned i = 0; i < AKPadButtonCount; i++) [columns addObject:pad[order[i]]];
             _stickButton.hidden = _jumpButton.hidden = YES;
         }
         _columnButtons = columns;
