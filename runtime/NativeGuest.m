@@ -1084,7 +1084,8 @@ static void *hook(const char *name) {
         HOOK("getsockopt",guest_getsockopt); HOOK("setsockopt",guest_setsockopt);
         HOOK("shutdown",guest_shutdown); HOOK("poll",guest_poll);
         HOOK("sendto",guest_sendto); HOOK("recvfrom",guest_recvfrom);
-        HOOK("uname",guest_uname); HOOK("gethostname",guest_gethostname); }
+        HOOK("gethostname",guest_gethostname); }
+    HOOK("uname",guest_uname);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
     if (gv_enabled(&vm_budget) || gsv_enabled()) HOOK("madvise",guest_madvise);
     HOOK("memcpy",guest_memcpy); HOOK("memmove",guest_memmove); HOOK("memset",guest_memset);
@@ -1629,6 +1630,9 @@ static long guest_sysconf(int name) {
 }
 static int guest_uname(struct utsname *u) {
     int result=uname(u);
+    // A Mac with Apple silicon names its processor here; iOS gives the device
+    // model ("iPad17,2"), which no macOS program expects.
+    if (!result) strlcpy(u->machine,"arm64",sizeof u->machine);
     if (trace_guest && !result) log_once("[native] [t%u] uname() -> %s %s %s\n",trace_tid(),u->sysname,u->release,u->machine);
     return result;
 }
