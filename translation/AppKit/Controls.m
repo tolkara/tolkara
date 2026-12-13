@@ -49,6 +49,18 @@ void AKSetDesignSize(NSView *root, NSSize size) {
 
 #pragma mark - A view shown by a UIKit view
 
+// Holds a window's UIKit views in the layout's own coordinates; touches
+// between them go on to what is under it.
+@interface AKDesignContainer : UIView
+@end
+@implementation AKDesignContainer
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    return hit == self ? nil : hit;
+}
+@end
+static const char designContainerKey;
+
 @implementation AKNativeView { UIView *_native; }
 - (UIView *)ak_createNative { return [UIView new]; }
 - (UIView *)ak_native {
@@ -68,23 +80,28 @@ void AKSetDesignSize(NSView *root, NSSize size) {
     if (!host) { [_native removeFromSuperview]; return; }
     UIView *native = self.ak_native;
     NSView *root = self; while (root.superview) root = root.superview;
-    NSSize rootSize = root.frame.size;
-    // A layout designed for a fixed window sits in the middle of a larger one.
+    // A layout designed for a fixed window keeps that size: it sits in the
+    // middle of a larger window, and in a smaller one (a phone, or a game
+    // between touch-control columns) it is drawn smaller, whole.
     NSValue *design = objc_getAssociatedObject(root, &designSizeKey);
-    CGFloat dx = 0, dy = 0;
-    if (design) {
-        dx = MAX(0, floor((rootSize.width - design.CGSizeValue.width) / 2));
-        dy = MAX(0, floor((rootSize.height - design.CGSizeValue.height) / 2));
-    }
-    NSPoint origin = self.ak_originInWindow; NSSize size = self.frame.size;
-    // AppKit's origin is the bottom-left corner, UIKit's the top-left.
-    CGRect frame = CGRectMake(origin.x + dx, rootSize.height - (origin.y + dy) - size.height, size.width, size.height);
-    if (native.superview != host) {
+    CGSize size = design ? design.CGSizeValue : root.frame.size, room = host.bounds.size;
+    AKDesignContainer *container = objc_getAssociatedObject(host, &designContainerKey);
+    if (!container) {
+        container = [AKDesignContainer new];
         // AppKit windows of games are dark; system colours follow that.
-        native.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-        [host addSubview:native];
+        container.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        objc_setAssociatedObject(host, &designContainerKey, container, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [host addSubview:container];
     }
-    native.frame = frame;
+    CGFloat scale = size.width > 0 && size.height > 0 ? MIN(1, MIN(room.width / size.width, room.height / size.height)) : 1;
+    container.transform = CGAffineTransformIdentity;
+    container.bounds = CGRectMake(0, 0, size.width, size.height);
+    container.center = CGPointMake(floor(room.width / 2), floor(room.height / 2));
+    container.transform = CGAffineTransformMakeScale(scale, scale);
+    NSPoint origin = self.ak_originInWindow; NSSize own = self.frame.size;
+    if (native.superview != container) [container addSubview:native];
+    // AppKit's origin is the bottom-left corner, UIKit's the top-left.
+    native.frame = CGRectMake(origin.x, size.height - origin.y - own.height, own.width, own.height);
     native.hidden = self.ak_effectivelyHidden;
     native.alpha = self.alphaValue;
 }
