@@ -80,6 +80,33 @@ the login screen quits the game.
 **Execution mode.** Developer service. The application and its libraries need
 about 148 MB of prepared memory, 43 s per launch on an iPad Pro M5.
 
+## Touch controls
+
+On an iPhone, or an iPad with On-Screen Controls switched on, the columns
+beside the game are a controller's buttons (gamepad mode, `docs/TOUCH_INPUT.md`).
+The macOS client reads controllers only through Steam, which is not on the
+device, so each button sends a key or a mouse button and the game keeps its
+keyboard and mouse interface. Choose WASD movement in the game.
+
+| Button | Sends | Button | Sends |
+| --- | --- | --- | --- |
+| Left stick (left half) | W A S D | Right stick (right half) | Pointer around the character |
+| L2 | Control (held) | R2 | R |
+| L1 | T | R1 | Right mouse button |
+| L3 | F | R3 | Middle mouse button |
+| Up | 1 | Triangle | E |
+| Right | 2 | Square | Q |
+| Left | I | Circle | Space |
+| Down | Tab | Cross | Left mouse button |
+| | | Options | Escape |
+
+What a key does is the game's own binding (Options, Input); these follow its
+skill keys and Space for the dodge roll, and were chosen without playing. To
+change one, edit `TOLKARA_TOUCH_GAMEPAD` in `profile.json` or rebind the key
+in the game. The controller button in the left column switches to a pointer
+for menus. Tested only on our own test screen in the iPhone Duo simulator,
+not yet in the game.
+
 ## Online game and account risk
 
 Path of Exile 2 is an online game, and Grinding Gear Games does not support

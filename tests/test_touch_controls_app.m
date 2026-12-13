@@ -1,6 +1,7 @@
 // Original UIKit/AppKit fixture for manual touch/keyboard testing. No guest.
 #import "AppKit.h"
 #import "TouchControls.h"
+#import "TouchGamepad.h"
 #include <assert.h>
 
 @interface AKInputFixtureView : NSView
@@ -10,6 +11,9 @@
 @property NSMutableSet<NSNumber *> *keysDown;
 @property unsigned leftDowns, leftUps, rightDowns, rightUps, rightDrags, scrolls;
 @property NSInteger lastClickCount;
+@property unsigned middleDowns, middleUps;
+@property NSUInteger modifiers;
+@property NSPoint pointer;
 @end
 @implementation AKInputFixtureView
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -59,7 +63,10 @@
     [self refresh];
 }
 - (void)keyUp:(NSEvent *)event { [self.keysDown removeObject:@(event.keyCode)]; [self refresh]; }
+- (void)flagsChanged:(NSEvent *)event { self.modifiers = event.modifierFlags; }
+- (void)otherMouseUp:(NSEvent *)event { (void)event; self.middleUps++; }
 - (void)mouseMoved:(NSEvent *)event {
+    self.pointer = event.locationInWindow;
     self.lastAction = [NSString stringWithFormat:@"Pointer %.0f, %.0f", event.locationInWindow.x, event.locationInWindow.y];
     [self refresh];
 }
@@ -70,7 +77,7 @@
 - (void)mouseUp:(NSEvent *)event { (void)event; self.leftUps++; }
 - (void)rightMouseDown:(NSEvent *)event { (void)event; self.rightDowns++; self.lastAction = @"Right click / hold"; [self refresh]; }
 - (void)rightMouseUp:(NSEvent *)event { (void)event; self.rightUps++; }
-- (void)otherMouseDown:(NSEvent *)event { (void)event; self.lastAction = @"Middle click"; [self refresh]; }
+- (void)otherMouseDown:(NSEvent *)event { (void)event; self.middleDowns++; self.lastAction = @"Middle click"; [self refresh]; }
 - (void)mouseDragged:(NSEvent *)event { (void)event; self.lastAction = @"Left drag"; [self refresh]; }
 - (void)rightMouseDragged:(NSEvent *)event { (void)event; self.rightDrags++; self.lastAction = @"Right drag"; [self refresh]; }
 - (void)scrollWheel:(NSEvent *)event {
@@ -88,6 +95,8 @@
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
     (void)session; (void)options;
     [NSApplication sharedApplication];
+    BOOL gamepadTest = [NSProcessInfo.processInfo.arguments containsObject:@"--gamepad-self-test"];
+    if (gamepadTest) setenv("TOLKARA_TOUCH_MODE", "gamepad", 1);
     // The controls are optional; this fixture exists to show them.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:AKTouchControlsDefaultsKey];
     self.guest = [[NSWindow alloc] initWithContentRect:((UIWindowScene *)scene).screen.bounds styleMask:0 backing:2 defer:NO];
@@ -100,6 +109,7 @@
         NSEvent *event;
         while ((event = [NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:YES])) [NSApp sendEvent:event];
     }];
+    if (gamepadTest) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self gamepadSelfTest]; });
     BOOL selfTest = [NSProcessInfo.processInfo.arguments containsObject:@"--self-test"];
     if (selfTest || [NSProcessInfo.processInfo.arguments containsObject:@"--show-keyboard"]) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -167,6 +177,70 @@
 // an iPad or the iPhone Duo's inner display one. Every button on the screen,
 // clear of the others and of the game, which lies between the columns and is
 // the display the game is told. Returns columnFrames with the keyboard closed.
+// Gamepad mode: every controller button stands beside the game and holds its
+// default input while touched; the left stick holds W, A, S and D; the right
+// stick puts the pointer around the middle of the game; cursor mode gives the
+// trackpad back.
+- (void)gamepadSelfTest {
+    UIView *host = [self.guest valueForKey:@"_host"];
+    AKTouchControls *controls = [host valueForKey:@"_touchControls"];
+    AKInputFixtureView *view = (AKInputFixtureView *)self.guest.contentView;
+    [host.superview setNeedsLayout]; [host.superview layoutIfNeeded];
+    assert(controls.gamepad && controls.vertical && !controls.cursorMode);
+    NSMutableDictionary<NSString *, UIButton *> *pad = [NSMutableDictionary new];
+    for (UIView *button in controls.subviews)
+        if ([button.accessibilityIdentifier hasPrefix:@"tolkara.pad."]) pad[[button.accessibilityIdentifier substringFromIndex:12]] = (UIButton *)button;
+    assert(pad.count == AKPadButtonCount);
+    CGRect game = [host convertRect:host.bounds toView:controls];
+    for (NSString *name in pad) {
+        UIButton *button = pad[name];
+        BOOL leftSide = [@[@"l2", @"l1", @"l3", @"up", @"left", @"right", @"down"] containsObject:name];
+        assert(!button.hidden && button.frame.size.width >= 30);
+        assert(leftSide ? CGRectGetMaxX(button.frame) <= CGRectGetMinX(game) : CGRectGetMinX(button.frame) >= CGRectGetMaxX(game));
+        for (NSString *other in pad) assert(other == name || !CGRectIntersectsRect(button.frame, pad[other].frame));
+    }
+    void (^touch)(NSString *, BOOL) = ^(NSString *name, BOOL down) {
+        [pad[name] sendActionsForControlEvents:down ? UIControlEventTouchDown : UIControlEventTouchUpInside];
+    };
+    // Keys: Square is Q (12), Circle is Space (49), Up is 1 (18); two at once.
+    touch(@"square", YES); touch(@"circle", YES); touch(@"up", YES);
+    // Control from L2, the buttons from Cross, R1 and R3.
+    touch(@"l2", YES); touch(@"cross", YES); touch(@"r1", YES); touch(@"r3", YES);
+    [controls stickPhase:UITouchPhaseBegan at:CGPointMake(100, 200)];
+    [controls stickPhase:UITouchPhaseMoved at:CGPointMake(100, 150)];
+    CGSize size = host.bounds.size;
+    [controls aimPhase:UITouchPhaseBegan at:CGPointMake(size.width - 100, 200)];
+    [controls aimPhase:UITouchPhaseMoved at:CGPointMake(size.width - 100 + 200, 200)];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
+        NSSet *held = [NSSet setWithObjects:@12, @49, @18, @13, nil];
+        assert([view.keysDown isEqual:held]);
+        assert(view.modifiers & (1UL << 18));
+        assert(view.leftDowns == 1 && view.leftUps == 0 && view.rightDowns == 1 && view.middleDowns == 1);
+        // The pointer is to the right of the middle by the aim's reach (y up in the window).
+        NSPoint pointer = [[self.guest valueForKey:@"ak_mouseLocation"] CGPointValue];
+        assert(fabs(pointer.x - (size.width / 2 + AKPadAimReach * MIN(size.width, size.height))) < 1.5 && fabs(pointer.y - size.height / 2) < 1.5);
+        for (NSString *name in @[@"square", @"circle", @"up", @"l2", @"cross", @"r1", @"r3"]) touch(name, NO);
+        [controls stickPhase:UITouchPhaseEnded at:CGPointMake(100, 150)];
+        [controls aimPhase:UITouchPhaseEnded at:CGPointZero];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
+            assert(!view.keysDown.count && !(view.modifiers & (1UL << 18)));
+            assert(view.leftUps == 1 && view.rightUps == 1 && view.middleUps == 1);
+            // Cursor mode: the whole game is the trackpad again, no sticks.
+            controls.cursorMode = YES;
+            NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
+            NSPoint before = [[self.guest valueForKey:@"ak_mouseLocation"] CGPointValue];
+            [controls padFingers:1 at:CGPointMake(100, 200) time:t];
+            [controls padFingers:1 at:CGPointMake(140, 200) time:t + 0.1];
+            [controls padFingers:0 at:CGPointZero time:t + 0.2];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
+                NSPoint after = [[self.guest valueForKey:@"ak_mouseLocation"] CGPointValue];
+                assert(after.x > before.x && !view.keysDown.count);
+                NSLog(@"TOUCH_UI_GAMEPAD_SELF_TEST_PASS: buttons beside the game, keys, mouse buttons and Control held while touched, both sticks, cursor mode");
+                exit(0);
+            });
+        });
+    });
+}
 - (NSArray<NSValue *> *)checkColumns:(UIView *)host controls:(AKTouchControls *)controls {
     UIView *container = host.superview;
     CGRect bounds = container.bounds, game = host.frame;

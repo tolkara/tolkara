@@ -10,6 +10,9 @@
 - (void)touchKey:(unsigned short)code characters:(NSString *)characters pressed:(BOOL)pressed;
 // The Shift button: held while touched, for the mouse and keys alike.
 - (void)touchShift:(BOOL)pressed;
+// Another modifier held by a gamepad button: its keyboard usage (0xE0 Control,
+// 0xE2 Option), for the mouse and keys alike.
+- (void)touchModifier:(unsigned)usage pressed:(BOOL)pressed;
 - (void)touchTrackpadChanged:(BOOL)enabled;
 // Camera mode: the pointer goes to this point of the game's view (a touch's).
 - (void)touchPointAt:(CGPoint)point;
@@ -20,7 +23,9 @@
 #define AKTouchControlsColumnWidth 56.0
 // The column layouts' buttons, in this order: the left side's from the top
 // (keyboard, stick, trackpad, Shift, keys 6 to 0), then the right side's
-// (Escape, Tab, keys 1 to 5, Jump).
+// (Escape, Tab, keys 1 to 5, Jump). In gamepad mode (TouchGamepad.h) the same
+// places hold a controller's buttons: keyboard, cursor mode, L2, L1, L3 and
+// the four arrows; then Options, R2, R1, R3, Triangle, Square, Circle, Cross.
 enum { AKTouchLeftButtons = 9, AKTouchRightButtons = 8, AKTouchButtonCount = AKTouchLeftButtons + AKTouchRightButtons };
 // With two columns a side, each side's first two buttons (keyboard and stick;
 // Escape and Tab) stand in the outer column, at the top.
@@ -75,6 +80,9 @@ double AKPointerSpeed(void);
 // trackpad (TouchTrackpad.h), a relative pointer for menus and dragging spells.
 // The hand button switches between them; the choice is remembered.
 @property (nonatomic) BOOL cursorMode;
+// The profile asks for gamepad mode (TOLKARA_TOUCH_MODE=gamepad, TouchGamepad.h):
+// outside cursor mode the two halves of the game are the two sticks.
+@property (nonatomic, readonly) BOOL gamepad;
 // The view the game draws in: touches on it drive the stick and the trackpad,
 // in its coordinates. Without one, the view this one is in.
 @property (nonatomic, weak) UIView *gameView;
@@ -99,4 +107,6 @@ double AKPointerSpeed(void);
 // The two halves of touch routing; our own test screen drives them directly.
 - (void)stickPhase:(UITouchPhase)phase at:(CGPoint)point;
 - (void)padFingers:(unsigned)fingers at:(CGPoint)center time:(NSTimeInterval)time;
+// Gamepad mode's right stick, likewise.
+- (void)aimPhase:(UITouchPhase)phase at:(CGPoint)point;
 @end

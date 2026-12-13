@@ -81,6 +81,32 @@ trackpad mode off turns it off. The keys are those of a US keyboard's W, A, S
 and D; what they do is the game's binding (World of Warcraft turns with A and
 D, and strafes with them while the right button is held).
 
+**Gamepad mode.** A game whose profile sets `TOLKARA_TOUCH_MODE=gamepad`
+(Path of Exile 2) gets a controller's buttons in the columns, for a game that
+is played with a keyboard and mouse but has no way to read a controller. The
+left column holds the keyboard button, the mode button, L2, L1, L3 and the
+four arrows; the right column Options, R2, R1, R3, Triangle, Square, Circle
+and Cross. Each holds one input while it is touched: a key, a mouse button or
+a modifier. The profile names them in `TOLKARA_TOUCH_GAMEPAD` as
+`button=input` pairs separated by commas (`cross=lmb,l2=ctrl,up=1`). Buttons:
+`l1 l2 l3 r1 r2 r3 up down left right options triangle square circle cross`.
+Inputs: a letter or digit, `space`, `esc`, `tab`, `return`, `shift`, `ctrl`,
+`alt`, `lmb`, `rmb`, `mmb` or `none`. A button the profile leaves out keeps
+its default (`translation/AppKit/TouchGamepad.c`).
+
+The left half of the game is the left stick: W, A, S and D, as the movement
+stick. The right half is the right stick, which aims: the pointer goes to a
+point around the middle of the game, where such a game draws the character,
+in the stick's direction and further out the further the finger slides (up to
+36% of the game's shorter side). It stays there when the finger lifts, so a
+button bound to a mouse button acts there. The mode button (a controller)
+switches to cursor mode: the whole game is the touch trackpad, for menus, and
+the buttons keep working. The game sees only keys and a mouse: it shows its
+keyboard prompts, and its own key bindings decide what each button does.
+
+Where the left column is too short for nine buttons (the iPhone Duo's strip)
+they stand closer together, no smaller than 30 points.
+
 **Camera mode.** A game whose profile sets `TOLKARA_TOUCH_MODE=camera` (both
 World of Warcraft profiles) starts in camera mode, made for games played with
 the mouse's right button. Touches on the game act where they land, with no
