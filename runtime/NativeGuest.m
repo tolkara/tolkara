@@ -521,9 +521,36 @@ static NSArray<NSString *> *guest_process_arguments(id receiver,SEL selector) {
     return original_arguments(receiver,selector);
 }
 static NSBundle *(*original_main_bundle)(id,SEL);
+static bool trace_guest;
 static NSBundle *guest_main_bundle(id receiver, SEL selector) {
-    if (guest_bundle && inside(__builtin_return_address(0),1)) return guest_bundle;
+    if (guest_bundle && inside(__builtin_return_address(0),1)) {
+        static _Atomic unsigned reports;
+        if (trace_guest && atomic_fetch_add(&reports,1)<6) LOG("[native] +[NSBundle mainBundle] from the application: its own bundle\n");
+        return guest_bundle;
+    }
     return original_main_bundle(receiver,selector);
+}
+// The application's Info.plist, when it reaches the host app's bundle some
+// other way than +mainBundle (a bundle it was handed, or looked up by class):
+// what it reads there is its own information, as on a Mac, where the main
+// bundle is the application's.
+static id (*original_info_value)(id,SEL,NSString *);
+static id guest_info_value(NSBundle *receiver, SEL selector, NSString *key) {
+    if (guest_bundle && receiver!=guest_bundle && receiver==original_main_bundle(NSBundle.class,@selector(mainBundle)) &&
+        inside(__builtin_return_address(0),1)) {
+        log_once("[native] the application read %s from the host app's bundle; answered from its own\n",key.UTF8String?:"(null)");
+        return original_info_value(guest_bundle,selector,key);
+    }
+    return original_info_value(receiver,selector,key);
+}
+static NSDictionary *(*original_info_dictionary)(id,SEL);
+static NSDictionary *guest_info_dictionary(NSBundle *receiver, SEL selector) {
+    if (guest_bundle && receiver!=guest_bundle && receiver==original_main_bundle(NSBundle.class,@selector(mainBundle)) &&
+        inside(__builtin_return_address(0),1)) {
+        log_once("[native] the application read the host app's Info dictionary; answered from its own\n");
+        return original_info_dictionary(guest_bundle,selector);
+    }
+    return original_info_dictionary(receiver,selector);
 }
 // -[NSString stringByResolvingSymlinksInPath] has one answer per file on a Mac,
 // where a home directory has no symbolic link in its path. An iPad app's
@@ -882,7 +909,6 @@ static int guest_executable_path(char *buffer, uint32_t *size) {
     if (!buffer || *size<required) { *size=(uint32_t)required; return -1; }
     memcpy(buffer,guest.path,required); return 0;
 }
-static bool trace_guest;
 // Image 0 is the program itself: the application's header, not the host's.
 // A program reads its own load commands there (its UUID, its segments).
 static const struct mach_header *guest_image_header(uint32_t index) {
@@ -2028,6 +2054,8 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
             if (guest_bundle) {
                 Method method=class_getClassMethod(NSBundle.class,@selector(mainBundle));
                 original_main_bundle=(void *)method_setImplementation(method,(IMP)guest_main_bundle);
+                original_info_value=(void *)method_setImplementation(class_getInstanceMethod(NSBundle.class,@selector(objectForInfoDictionaryKey:)),(IMP)guest_info_value);
+                original_info_dictionary=(void *)method_setImplementation(class_getInstanceMethod(NSBundle.class,@selector(infoDictionary)),(IMP)guest_info_dictionary);
             }
             install_resolving_symlinks();
             if (!original_executable_path) {
