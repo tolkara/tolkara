@@ -24,8 +24,8 @@
 // The column layouts' buttons, in this order: the left side's from the top
 // (keyboard, stick, trackpad, Shift, keys 6 to 0), then the right side's
 // (Escape, Tab, keys 1 to 5, Jump). In gamepad mode (TouchGamepad.h) the same
-// places hold a controller's buttons: keyboard, cursor mode, L2, L1, L3 and
-// the four arrows; then Options, R2, R1, R3, Triangle, Square, Circle, Cross.
+// places hold a controller's buttons: keyboard, cursor mode, L1, L2, L3 and
+// the four arrows; then Options, R1, R2, R3, Triangle, Square, Circle, Cross.
 enum { AKTouchLeftButtons = 9, AKTouchRightButtons = 8, AKTouchButtonCount = AKTouchLeftButtons + AKTouchRightButtons };
 // With two columns a side, each side's first two buttons (keyboard and stick;
 // Escape and Tab) stand in the outer column, at the top.

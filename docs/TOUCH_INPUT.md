@@ -84,8 +84,8 @@ D, and strafes with them while the right button is held).
 **Gamepad mode.** A game whose profile sets `TOLKARA_TOUCH_MODE=gamepad`
 (Path of Exile 2) gets a controller's buttons in the columns, for a game that
 is played with a keyboard and mouse but has no way to read a controller. The
-left column holds the keyboard button, the mode button, L2, L1, L3 and the
-four arrows; the right column Options, R2, R1, R3, Triangle, Square, Circle
+left column holds the keyboard button, the mode button, L1, L2, L3 and the
+four arrows; the right column Options, R1, R2, R3, Triangle, Square, Circle
 and Cross. Each holds one input while it is touched: a key, a mouse button or
 a modifier. The profile names them in `TOLKARA_TOUCH_GAMEPAD` as
 `button=input` pairs separated by commas (`cross=lmb,l2=ctrl,up=1`). Buttons:

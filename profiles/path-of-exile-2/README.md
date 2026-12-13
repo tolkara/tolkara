@@ -91,8 +91,8 @@ keyboard and mouse interface. Choose WASD movement in the game.
 | Button | Sends | Button | Sends |
 | --- | --- | --- | --- |
 | Left stick (left half) | W A S D | Right stick (right half) | Pointer around the character |
-| L2 | Control (held) | R2 | R |
 | L1 | T | R1 | Right mouse button |
+| L2 | Control (held) | R2 | R |
 | L3 | F | R3 | Middle mouse button |
 | Up | 1 | Triangle | E |
 | Right | 2 | Square | Q |
