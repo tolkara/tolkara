@@ -195,10 +195,52 @@ io_object_t IOIteratorNext(io_iterator_t iterator) {
     if (object) trace([NSString stringWithFormat:@"IOIteratorNext -> %@", className(object)]);
     return object;
 }
+// The machine's own identity. A Mac's platform expert gives its serial number
+// and hardware UUID, and an application tells its account service which
+// machine is signing in with them (Path of Exile 2's sign-in is refused without
+// one). An iPad app's sandbox gives neither, so this device answers with an
+// identity of its own: derived from the identifier iOS gives this app on this
+// device (identifierForVendor), the same at every start, different on every
+// device, and new after the app is deleted and installed again. Never logged.
+#include <CommonCrypto/CommonDigest.h>
+static CFTypeRef machineIdentity(io_registry_entry_t entry, CFStringRef key) {
+    if (!key || !entry) return NULL;
+    BOOL serial = CFEqual(key, CFSTR("IOPlatformSerialNumber")), uuid = CFEqual(key, CFSTR("IOPlatformUUID"));
+    if (!serial && !uuid) return NULL;
+    io_name_t name = "";
+    if (IOObjectGetClass(entry, name) != KERN_SUCCESS || strcmp(name, "IOPlatformExpertDevice")) return NULL;
+    static NSString *identifier; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id device = [NSClassFromString(@"UIDevice") performSelector:NSSelectorFromString(@"currentDevice")];
+        NSUUID *vendor = [device respondsToSelector:NSSelectorFromString(@"identifierForVendor")] ?
+            [device performSelector:NSSelectorFromString(@"identifierForVendor")] : nil;
+        identifier = vendor.UUIDString;
+        if (!identifier) {
+            // Before the first unlock after a restart iOS has no identifier yet.
+            NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+            identifier = [defaults stringForKey:@"AKMachineIdentity"];
+            if (!identifier) { identifier = NSUUID.UUID.UUIDString; [defaults setObject:identifier forKey:@"AKMachineIdentity"]; }
+        }
+    });
+    NSData *seed = [[(serial ? @"serial:" : @"uuid:") stringByAppendingString:identifier] dataUsingEncoding:NSUTF8StringEncoding];
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(seed.bytes, (CC_LONG)seed.length, digest);
+    if (uuid) return CFBridgingRetain([[[NSUUID alloc] initWithUUIDBytes:digest] UUIDString]);
+    // Twelve characters of the alphabet Apple's serial numbers use.
+    static const char alphabet[] = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    char text[13];
+    for (int i = 0; i < 12; i++) text[i] = alphabet[digest[i] % (sizeof alphabet - 1)];
+    text[12] = 0;
+    return CFStringCreateWithCString(kCFAllocatorDefault, text, kCFStringEncodingASCII);
+}
 CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef key, CFAllocatorRef allocator, IOOptionBits options) {
     REAL(IORegistryEntryCreateCFProperty);
     configure();
     CFTypeRef value = real ? real(entry, key, allocator, options) : NULL;
+    if (!value && (value = machineIdentity(entry, key))) {
+        trace([NSString stringWithFormat:@"CreateCFProperty %@ %@ -> this device's own identity", className(entry), keyName(key)]);
+        return value;
+    }
     if (isStandIn(entry)) {
         if (value) CFRelease(value);
         value = standInProperty(key);
