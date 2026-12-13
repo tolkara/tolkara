@@ -66,23 +66,27 @@ static void *host_new(size_t size, int may_fail) {
     return result;
 }
 
-// Diagnostic (TOLKARA_OPERATOR_NEW_TRACE=1): the first pointers handed to the
-// application's operator delete, with the bytes before them and who freed them.
+// Diagnostic (TOLKARA_OPERATOR_NEW_TRACE=1): pointers handed to the
+// application's operator delete that no malloc block starts 16 bytes before
+// (the header of the one application seen so far), with the bytes before them
+// and who freed them.
 static void trace_delete(void *pointer) {
     static std::atomic<int> state, shown;
     int on = state.load();
     if (!on) { on = getenv("TOLKARA_OPERATOR_NEW_TRACE") ? 1 : 2; state = on; }
-    if (on != 1 || shown.fetch_add(1) >= 400) return;
+    if (on != 1 || malloc_size((void *)((uintptr_t)pointer - 16)) || shown.fetch_add(1) >= 40) return;
     unsigned long long before[2] = {0, 0};
     vm_size_t got = 0;
     vm_read_overwrite(mach_task_self(), (vm_address_t)pointer - 16, 16, (vm_address_t)before, &got);
-    void *frames[6]; int count = backtrace(frames, 6);
-    Dl_info info = {};
-    const char *image = count > 2 && dladdr(frames[2], &info) && info.dli_fname ? strrchr(info.dli_fname, '/') : nullptr;
-    char line[320];
-    int length = snprintf(line, sizeof line, "[operator-delete] %p before=%016llx %016llx size=%zu from %s %s\n", pointer, before[0], before[1],
-                          malloc_size((void *)((uintptr_t)pointer - 16)), image ? image + 1 : "?", info.dli_sname ? info.dli_sname : "?");
-    if (length > 0) (void)write(STDERR_FILENO, line, (size_t)(length < (int)sizeof line ? length : (int)sizeof line - 1));
+    void *frames[8]; int count = backtrace(frames, 8);
+    char line[640];
+    int length = snprintf(line, sizeof line, "[operator-delete] %p before=%016llx %016llx", pointer, before[0], before[1]);
+    for (int i = 2; i < count && length > 0 && length < (int)sizeof line - 96; i++) {
+        Dl_info info = {};
+        const char *image = dladdr(frames[i], &info) && info.dli_fname ? strrchr(info.dli_fname, '/') : nullptr;
+        length += snprintf(line + length, sizeof line - (size_t)length, " < %s %.60s", image ? image + 1 : "?", info.dli_sname ? info.dli_sname : "?");
+    }
+    if (length > 0 && length < (int)sizeof line - 1) { line[length++] = '\n'; (void)write(STDERR_FILENO, line, (size_t)length); }
 }
 
 // True when the pointer was released here: the start of a malloc block is the
