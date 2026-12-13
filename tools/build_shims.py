@@ -169,7 +169,8 @@ if generic:
             continue
         build(leaf, f"@rpath/ak{leaf}.dylib", [], None if leaf in standalone else sdk_library(leaf))
     if absent_list:
-        opt_in = translation_leaves("opt-in") - absent
+        # An absent leaf that is also opt-in is absent only for applications that name it.
+        opt_in = translation_leaves("opt-in")
         opt_in_list = os.path.join(os.path.dirname(absent_list), "opt-in.json")
         for leaves, path in ((absent, absent_list), (opt_in, opt_in_list)):
             if leaves:
