@@ -29,6 +29,16 @@ no patches, no settings for the application itself.
   in the same folder. Nothing outside the working directory is created or
   followed. The link stays in your copy of the files, visible in the Files app.
 
+- `homeLinks` (optional): `{"Library/Application Support/Example": "Example"}`
+  means the application keeps files in that folder of its home directory.
+  On the iPad the home directory is the Tolkara app's own, which the Files
+  app does not show. Before each start the launcher makes the folder a
+  relative symbolic link to `Documents/Example`, so those files are with the
+  rest of the application: visible, copied and backed up with it. The folder
+  in Documents must exist. Files or another link already at that place are
+  left as they are; an empty folder gives way. At most 16 entries, each under
+  `Library` and each target inside Documents.
+
 An application that is itself run by a compatibility runtime (a Windows
 program under Wine, say) names that runtime instead of a macOS `.app`:
 

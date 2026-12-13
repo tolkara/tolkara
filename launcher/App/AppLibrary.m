@@ -48,6 +48,18 @@ static BOOL valid_case_aliases(id aliases) {
     }
     return YES;
 }
+// homeLinks, as tools/check_profile.py checks them: at most 16 folders under the
+// home directory's Library, each kept in a folder inside Documents.
+static BOOL valid_home_links(id links) {
+    if (!links) return YES;
+    if (![links isKindOfClass:NSDictionary.class] || [links count]>16) return NO;
+    for (id link in links) {
+        if (!valid_relative(link,NO) || !valid_relative(links[link],NO)) return NO;
+        NSArray<NSString *> *parts=[link pathComponents];
+        if (parts.count<2 || ![parts[0] isEqual:@"Library"]) return NO;
+    }
+    return YES;
+}
 static BOOL inside_folder(NSString *path, NSString *root) {
     return path && ([path isEqualToString:root] || [path hasPrefix:[root stringByAppendingString:@"/"]]);
 }
@@ -170,7 +182,7 @@ static NSString *clean_name(id name) {
         if (![profile isKindOfClass:NSDictionary.class] || !clean_name(profile[@"name"]) ||
             ![profile[@"id"] isKindOfClass:NSString.class] || ![profile[@"id"] length] || [seen containsObject:profile[@"id"]] ||
             !valid_relative(profile[@"workingDirectory"],NO) || !valid_relative(profile[@"executable"],NO) ||
-            !valid_case_aliases(profile[@"caseAliases"])) continue;
+            !valid_case_aliases(profile[@"caseAliases"]) || !valid_home_links(profile[@"homeLinks"])) continue;
         if ((profile[@"runtime"] && !valid_relative(profile[@"runtime"],NO)) ||
             (profile[@"arguments"] && !valid_arguments(profile[@"arguments"])) ||
             (profile[@"environment"] && !valid_environment(profile[@"environment"])) ||
@@ -580,6 +592,47 @@ static BOOL path_inside(id path, NSString *folder) {
         else if (!inside_folder(real_path([folder stringByAppendingPathComponent:target]),root))
             [report addObject:[shown stringByAppendingString:@"the target is missing"]];
         else if (symlink(target.fileSystemRepresentation,link.fileSystemRepresentation))
+            [report addObject:[shown stringByAppendingFormat:@"failed: %s",strerror(errno)]];
+        else [report addObject:[shown stringByAppendingString:@"linked"]];
+    }
+    return report;
+}
+- (NSDictionary<NSString *,NSString *> *)homeLinksForApp:(TKApp *)app {
+    if (app.profile) for (NSDictionary *profile in _profiles)
+        if ([profile[@"id"] isEqual:app.profile]) return profile[@"homeLinks"]?:@{};
+    return @{};
+}
+- (NSArray<NSString *> *)linkHomeFoldersForApp:(TKApp *)app home:(NSString *)home {
+    NSDictionary<NSString *,NSString *> *links=[self homeLinksForApp:app];
+    NSMutableArray<NSString *> *report=[NSMutableArray new];
+    NSString *documents=real_path(_documents), *library=real_path([home stringByAppendingPathComponent:@"Library"]);
+    for (NSString *link in [links.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *folder=links[link], *shown=[NSString stringWithFormat:@"home link %@ -> Documents/%@: ",link,folder];
+        NSString *target=real_path([_documents stringByAppendingPathComponent:folder]);
+        NSString *path=[home stringByAppendingPathComponent:link], *parent=path.stringByDeletingLastPathComponent;
+        BOOL directory=NO;
+        struct stat st;
+        if (!documents || !library) { [report addObject:[shown stringByAppendingString:@"no Documents or Library folder"]]; continue; }
+        if (!inside_folder(target,documents) || ![NSFileManager.defaultManager fileExistsAtPath:target isDirectory:&directory] || !directory) {
+            [report addObject:[shown stringByAppendingString:@"the folder in Documents is missing"]]; continue;
+        }
+        if (!lstat(path.fileSystemRepresentation,&st)) {
+            // What is there stays: a link made earlier, or files the application already wrote.
+            if (S_ISLNK(st.st_mode)) [report addObject:[shown stringByAppendingString:[real_path(path) isEqual:target]?@"present":@"another link is there; left as it is"]];
+            else if (S_ISDIR(st.st_mode) && !rmdir(path.fileSystemRepresentation)) goto create;   // an empty folder gives way
+            else [report addObject:[shown stringByAppendingString:@"files are there already; left as they are"]];
+            continue;
+        }
+    create:
+        if (![NSFileManager.defaultManager createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:NULL] ||
+            !inside_folder(real_path(parent),library)) {
+            [report addObject:[shown stringByAppendingString:@"its folder cannot be made inside Library"]]; continue;
+        }
+        // Relative, so that the link survives the container moving (a restore, a reinstall in the simulator).
+        NSMutableString *relative=[NSMutableString new];
+        for (NSUInteger i=1;i<link.pathComponents.count;i++) [relative appendString:@"../"];
+        [relative appendFormat:@"Documents/%@",folder];
+        if (symlink(relative.fileSystemRepresentation,path.fileSystemRepresentation))
             [report addObject:[shown stringByAppendingFormat:@"failed: %s",strerror(errno)]];
         else [report addObject:[shown stringByAppendingString:@"linked"]];
     }

@@ -1,0 +1,11 @@
+{
+  "id": "path-of-exile-2",
+  "name": "Path of Exile 2",
+  "workingDirectory": "Path of Exile 2",
+  "executable": "Path of Exile 2.app/Contents/MacOS/Path of Exile 2",
+  "homeLinks": {
+    "Library/Application Support/Path of Exile 2": "Path of Exile 2"
+  },
+  "tested": "1.0.0.3.3 (Steam, macOS arm64 client run as the standalone client): not yet started on a device",
+  "notes": "Copy the game's application with profiles/path-of-exile-2/install.py. It runs as the standalone client: there is no Steam on the iPad. The game downloads its own data on first start and you sign in with your Path of Exile account. See profiles/path-of-exile-2/README.md."
+}

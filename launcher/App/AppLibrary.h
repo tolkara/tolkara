@@ -114,6 +114,16 @@ typedef NS_ENUM(NSInteger, TKAppSource) {
 // user's copy of the app's files). Nothing outside the working directory is
 // created or followed. One line per alias, for the log.
 - (NSArray<NSString *> *)linkCaseAliasesForApp:(TKApp *)app;
+
+// The homeLinks of the app's profile, {folder under the home directory's
+// Library: folder inside Documents}; empty without one.
+- (NSDictionary<NSString *, NSString *> *)homeLinksForApp:(TKApp *)app;
+// A macOS application keeps files in its home directory's Library, which on
+// the iPad is the Tolkara app's own, out of the user's reach. Makes each such
+// folder a relative symbolic link to its folder in Documents, where nothing is
+// there yet (an empty folder gives way; files and other links are left). The
+// Documents folder must exist. One line per link, for the log.
+- (NSArray<NSString *> *)linkHomeFoldersForApp:(TKApp *)app home:(NSString *)home;
 @end
 
 NS_ASSUME_NONNULL_END

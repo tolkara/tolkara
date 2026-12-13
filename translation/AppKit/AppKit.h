@@ -209,11 +209,41 @@ typedef NS_OPTIONS(NSUInteger, NSEventModifierFlags) {
 extern NSApplication *NSApp;
 extern int NSApplicationMain(int argc, const char *argv[]);
 
+@class NSViewController;
 @interface NSWindowController : NSResponder
 - (instancetype)initWithWindow:(NSWindow *)window;
 @property (nonatomic, strong) NSWindow *window;
+@property (nonatomic, strong) NSViewController *contentViewController;
+@property (strong) id storyboard;
+@property (readonly, getter=isWindowLoaded) BOOL windowLoaded;
+- (void)loadWindow;
+- (void)windowWillLoad;
+- (void)windowDidLoad;
 - (void)showWindow:(id)sender;
 - (void)close;
+@end
+
+// Views backed by a UIKit view (Controls.m) follow their place in the window.
+@interface NSView (AKGeometry)
+- (void)ak_geometryChanged;
+- (NSPoint)ak_originInWindow;
+- (BOOL)ak_effectivelyHidden;
+- (BOOL)ak_inWindow;
+@property (nonatomic) CGFloat alphaValue;
+@property (nonatomic, readonly, getter=isFlipped) BOOL flipped;
+@end
+@interface NSWindow (AKHost)
+// The UIKit view the window's content is shown in; nil until the window is first shown.
+- (UIView *)ak_hostView;
+- (void)center;
+@end
+
+// Storyboards.m: a window's content view controller and its window controller.
+@interface NSWindow (AKContentViewController)
+@property (nonatomic, strong) NSViewController *contentViewController;
+@property (nonatomic, assign) NSWindowController *windowController;
+// The window came on screen: its content view controller's view appears.
+- (void)ak_windowShown;
 @end
 
 // Shim-internal: the modifier state after a modifier key goes down or up, and

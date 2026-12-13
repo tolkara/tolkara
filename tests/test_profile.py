@@ -31,6 +31,12 @@ class ProfileTests(unittest.TestCase):
         good = {'id': 'a', 'name': 'A', 'workingDirectory': 'A', 'executable': 'A.app/Contents/MacOS/A'}
         check(self.write({**good, 'caseAliases': {'archive/mac': 'Mac', 'Data': 'data'}}))
         check(self.write({**good, 'caseAliases': {}}))
+        check(self.write({**good, 'homeLinks': {'Library/Application Support/Example': 'Example'}}))
+        check(self.write({**good, 'homeLinks': {}}))
+        for links in ({'Documents/x': 'Example'}, {'Library': 'Example'}, {'Library/../x': 'Example'}, {'/Library/x': 'Example'},
+                      {'Library/x': '../Example'}, {'Library/x': '/Example'}, {'Library/x': ''}, ['Library/x'],
+                      {f'Library/{i}': 'Example' for i in range(17)}):
+            with self.assertRaises(ValueError, msg=repr(links)): check(self.write({**good, 'homeLinks': links}))
         for aliases in ([], 'archive/mac', {'archive/mac': 1}, {'archive/mac': None}, {'archive/mac': ['Mac']},
                         {'/archive/mac': 'Mac'}, {'../mac': 'Mac'}, {'archive/../mac': 'Mac'}, {'': 'Mac'},
                         {'archive//mac': 'Mac'}, {'archive/mac/': 'Mac'}, {'archive/mac': ''},

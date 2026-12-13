@@ -27,6 +27,11 @@ void AKLog(NSString *fmt, ...) NS_FORMAT_FUNCTION(1, 2);
 void AKStubHit(const char *symbol, void *caller);
 void AKLogC(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
+// The application's bundle, set by the runtime before the application runs
+// (NSBundle.mainBundle is the host app's when an adapter asks). NULL until then.
+void AKSetGuestBundlePath(const char *path);
+const char *AKGuestBundlePath(void);
+
 // Shared cursor visibility for AppKit and Core Graphics adapters.
 #include <stdbool.h>
 bool AKCursorIsHidden(void);
