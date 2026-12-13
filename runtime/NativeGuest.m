@@ -532,13 +532,32 @@ static NSBundle *guest_main_bundle(id receiver, SEL selector) {
 // names of one folder never compare equal after it, which an application does
 // to tell whether it runs from the place it installed itself to. For the
 // application the answer is always the name without /private.
-static NSString *(*original_resolving_symlinks)(id,SEL);
-static NSString *guest_resolving_symlinks(NSString *receiver, SEL selector) {
-    NSString *resolved=original_resolving_symlinks(receiver,selector);
-    if (!inside(__builtin_return_address(0),1)) return resolved;
+static NSString *guest_resolved_name(NSString *resolved) {
     for (NSString *prefix in @[@"/private/var/",@"/private/tmp/"])
-        if ([resolved hasPrefix:prefix]) return [resolved substringFromIndex:8];
+        if ([resolved hasPrefix:prefix]) {
+            static BOOL reported;
+            if (!reported) { reported=YES; LOG("[native] resolved paths under /private/var and /private/tmp are given to the application without /private\n"); }
+            return [resolved substringFromIndex:8];
+        }
     return resolved;
+}
+// NSString's own method and those of its subclasses that have one (the path
+// strings NSBundle and NSFileManager hand out are of such a class).
+static void install_resolving_symlinks(void) {
+    static BOOL installed; if (installed) return; installed=YES;
+    SEL selector=@selector(stringByResolvingSymlinksInPath);
+    for (NSString *name in @[@"NSString",@"NSPathStore2",@"__NSCFString",@"NSTaggedPointerString",@"__NSCFConstantString"]) {
+        Class cls=NSClassFromString(name); if (!cls) continue;
+        unsigned count=0; Method *methods=class_copyMethodList(cls,&count); Method found=NULL;
+        for (unsigned i=0;i<count;i++) if (method_getName(methods[i])==selector) found=methods[i];
+        free(methods);
+        if (!found) continue;
+        NSString *(*original)(id,SEL)=(void *)method_getImplementation(found);
+        method_setImplementation(found,imp_implementationWithBlock(^NSString *(NSString *receiver) {
+            NSString *resolved=original(receiver,selector);
+            return inside(__builtin_return_address(0),1) ? guest_resolved_name(resolved) : resolved;
+        }));
+    }
 }
 static CFBundleRef guest_cf_main_bundle(void) {
     if (guest_cf_bundle) return guest_cf_bundle;
@@ -1945,9 +1964,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
                 Method method=class_getClassMethod(NSBundle.class,@selector(mainBundle));
                 original_main_bundle=(void *)method_setImplementation(method,(IMP)guest_main_bundle);
             }
-            Method resolving=class_getInstanceMethod(NSString.class,@selector(stringByResolvingSymlinksInPath));
-            if (resolving && !original_resolving_symlinks)
-                original_resolving_symlinks=(void *)method_setImplementation(resolving,(IMP)guest_resolving_symlinks);
+            install_resolving_symlinks();
         }
     }
     char error[2048]; bool ok=false; GFStats stats;
