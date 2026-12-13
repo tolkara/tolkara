@@ -1,0 +1,1 @@
+{outdir}/akAppKit.dylib -framework Metal -framework QuartzCore -framework UIKit -Wl,-alias,_OBJC_CLASS_$_AKMTKView,_OBJC_CLASS_$_MTKView -Wl,-alias,_OBJC_METACLASS_$_AKMTKView,_OBJC_METACLASS_$_MTKView

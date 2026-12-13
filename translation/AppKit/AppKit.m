@@ -1257,6 +1257,7 @@ static void logLayer(CALayer *layer,unsigned depth) {
     [_uiWindow makeKeyAndVisible];
     coverLauncher(_uiWindow);
     [_host cursorChanged:nil];
+    [self ak_windowShown];
     if(!wasKey && self.keyWindow) {
         [self ak_notify:@"NSWindowDidBecomeKeyNotification" selector:@selector(windowDidBecomeKey:)];
         [self ak_notify:@"NSWindowDidBecomeMainNotification" selector:@selector(windowDidBecomeMain:)];
@@ -1354,6 +1355,12 @@ void AKGuestProcessDidExit(size_t slot) {
 - (void)setWindow:(NSWindow *)window { _window=window; }
 - (void)showWindow:(id)sender { [_window makeKeyAndOrderFront:sender]; }
 - (void)close { [_window close]; }
+- (BOOL)isWindowLoaded { return _window != nil; }
+- (void)loadWindow {}
+- (void)windowWillLoad {}
+- (void)windowDidLoad {}
+- (NSViewController *)contentViewController { return _window.contentViewController; }
+- (void)setContentViewController:(NSViewController *)controller { _window.contentViewController = controller; }
 @end
 
 #pragma mark - NSApplication

@@ -1,0 +1,2 @@
+iPadOS has no libcurl. This adapter is curl itself, built by tools/build_curl.sh
+into build/curl and linked whole; nothing here is written by hand.

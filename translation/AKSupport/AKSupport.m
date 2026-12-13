@@ -11,6 +11,10 @@ void AKLogC(const char *fmt, ...) {
     va_end(ap);
 }
 
+static char *guestBundlePath;
+void AKSetGuestBundlePath(const char *path) { free(guestBundlePath); guestBundlePath = path ? strdup(path) : NULL; }
+const char *AKGuestBundlePath(void) { return guestBundlePath; }
+
 void AKLog(NSString *fmt, ...) {
     va_list ap; va_start(ap, fmt);
     NSString *s = [[NSString alloc] initWithFormat:fmt arguments:ap];

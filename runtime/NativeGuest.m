@@ -2243,6 +2243,9 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
             gp_set_retirement_check(dlsym(RTLD_DEFAULT,"AKProcessRetirementComplete"));
         void (*set_nibs)(const char *)=dlsym(RTLD_DEFAULT,"AKSetGuestNibDirectory");
         if(set_nibs) set_nibs([NSHomeDirectory() stringByAppendingPathComponent:@"Documents/GuestCompatibility/Nibs"].fileSystemRepresentation);
+        // The adapters' own bundle lookups (a storyboard by name) mean the application's bundle.
+        void (*set_bundle)(const char *)=dlsym(RTLD_DEFAULT,"AKSetGuestBundlePath");
+        if(set_bundle && guest_bundle) set_bundle(guest_bundle.bundlePath.fileSystemRepresentation);
     }
     trace_guest=[NSProcessInfo.processInfo.arguments containsObject:@"--trace-guest"];
     if (trace_guest) LOG("[native] tracing failed file access, created directories, getenv, sockets and the calls dlsym hands out (--trace-guest)\n");

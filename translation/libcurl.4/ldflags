@@ -1,0 +1,1 @@
+-Wl,-force_load,{root}/build/curl/{platform}/lib/libcurl.a -lz -framework Security -framework CoreFoundation -framework SystemConfiguration
