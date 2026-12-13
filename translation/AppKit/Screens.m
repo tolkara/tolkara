@@ -8,11 +8,6 @@
     double width, height;
     return AKScreenGameSize(&width, &height) ? CGRectMake(0, 0, width, height) : UIScreen.mainScreen.bounds;
 }
-// No extended dynamic range is offered: 1.0 is "standard range only".
-- (CGFloat)maximumExtendedDynamicRangeColorComponentValue { return 1; }
-- (CGFloat)maximumPotentialExtendedDynamicRangeColorComponentValue { return 1; }
-- (CGFloat)maximumReferenceExtendedDynamicRangeColorComponentValue { return 1; }
-- (NSInteger)maximumFramesPerSecond { return UIScreen.mainScreen.maximumFramesPerSecond; }
 - (NSRect)auxiliaryTopLeftArea { return CGRectZero; }
 - (NSRect)auxiliaryTopRightArea { return CGRectZero; }
 - (NSRect)convertRectFromBacking:(NSRect)r { CGFloat f=self.backingScaleFactor; return CGRectMake(r.origin.x/f,r.origin.y/f,r.size.width/f,r.size.height/f); }
