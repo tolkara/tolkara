@@ -1613,7 +1613,12 @@ static const char *guest_chip_name(void) {
     static char chip[64];
     if (chip[0]) return chip;
     char model[64]={0}; size_t size=sizeof model;
-    (void)sysctlbyname("hw.model",model,&size,NULL,0);
+    // An iPad names its model in hw.machine ("iPad17,2"); hw.model there is the
+    // board ("J717AP"). A Mac and the simulator's host name it in hw.model.
+    if (sysctlbyname("hw.machine",model,&size,NULL,0) || strncmp(model,"iP",2)) {
+        size=sizeof model; memset(model,0,sizeof model);
+        (void)sysctlbyname("hw.model",model,&size,NULL,0);
+    }
     static const struct { const char *prefix; const char *name; } chips[]={
         {"iPad17,", "Apple M5"},
         {"iPad16,3", "Apple M4"}, {"iPad16,4", "Apple M4"},
@@ -1651,6 +1656,15 @@ static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, voi
         }
         if (!result) return 0;
         errno=code;
+    }
+    // vm.swapusage is denied to an iPad app. An iPad has no swap file an
+    // application could count on: the truthful answer is none, where a refusal
+    // leaves an application's memory figures unset.
+    if (result && name && !strcmp(name,"vm.swapusage") && oldp && oldlenp && !newp && *oldlenp>=sizeof(struct xsw_usage)) {
+        struct xsw_usage none={0}; none.xsu_pagesize=(u_int32_t)getpagesize();
+        memcpy(oldp,&none,sizeof none); *oldlenp=sizeof none;
+        if (trace_guest) log_once("[native] [t%u] sysctlbyname(%s) denied; answering no swap\n",trace_tid(),name);
+        return 0;
     }
     if (trace_guest && name) {
         char shown[280]="";
