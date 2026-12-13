@@ -104,6 +104,15 @@ switches to cursor mode: the whole game is the touch trackpad, for menus, and
 the buttons keep working. The game sees only keys and a mouse: it shows its
 keyboard prompts, and its own key bindings decide what each button does.
 
+`TOLKARA_TOUCH_MODE=keys` is the same mode with each button labelled by what
+it sends (Q, 1, Space, Ctrl, LMB) in place of the controller's symbols, for a
+game that shows keyboard prompts (Path of Exile 2). The places are the same:
+the binding named `cross` is the lowest button on the right, and so on.
+
+`TOLKARA_TOUCH_DRAG=left` makes the touch drag (double tap and slide on the
+trackpad) hold the left button, as it does elsewhere while Shift is held, for
+a game with nothing to drag with the right button.
+
 Where the left column is too short for nine buttons (the iPhone Duo's strip)
 they stand closer together, no smaller than 30 points.
 

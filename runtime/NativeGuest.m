@@ -882,6 +882,12 @@ static int guest_executable_path(char *buffer, uint32_t *size) {
     if (!buffer || *size<required) { *size=(uint32_t)required; return -1; }
     memcpy(buffer,guest.path,required); return 0;
 }
+// Image 0 is the program itself: the application's header, not the host's.
+// A program reads its own load commands there (its UUID, its segments).
+static const struct mach_header *guest_image_header(uint32_t index) {
+    extern const struct mach_header *_dyld_get_image_header(uint32_t);
+    return index ? _dyld_get_image_header(index) : (const struct mach_header *)(guest.base+guest.slide);
+}
 static void *guest_dlsym(void *, const char *);
 static void *guest_dlopen(const char *, int);
 static int guest_dlclose(void *);
@@ -1058,6 +1064,7 @@ static void *hook(const char *name) {
     HOOK("__ulock_wait",guest_ulock_wait);
     HOOK("CFBundleGetMainBundle",guest_cf_main_bundle);
     HOOK("_NSGetExecutablePath",guest_executable_path);
+    HOOK("_dyld_get_image_header",guest_image_header);
     HOOK("_tlv_bootstrap",guest_tlv_bootstrap);
     HOOK("dyld_stub_binder",guest_unexpected_lazy_bind);
     HOOK("dladdr",guest_dladdr); HOOK("dlsym",guest_dlsym);
