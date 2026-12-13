@@ -299,6 +299,43 @@ int main(int argc, const char **argv) {
         assert(![fm fileExistsAtPath:[cased stringByAppendingPathComponent:@"gone"]]);
         assert(![aliasLibrary caseAliasesForApp:inPlace].count && ![aliasLibrary linkCaseAliasesForApp:inPlace].count);
 
+        // homeLinks, checked as tools/check_profile.py does: a folder under the
+        // home directory's Library becomes a relative link to a folder in
+        // Documents; what is already there stays, except an empty folder.
+        NSString *homeProfiles=[tmp stringByAppendingPathComponent:@"HomeProfiles"];
+        write_text(@"{\"id\":\"hl\",\"name\":\"Homed\",\"workingDirectory\":\"C\",\"executable\":\"C.app/Contents/MacOS/C\","
+            "\"homeLinks\":{\"Library/Application Support/Homed\":\"C\",\"Library/Empty\":\"C\",\"Library/Full\":\"C\","
+            "\"Library/Gone\":\"Missing\"}}",[homeProfiles stringByAppendingPathComponent:@"a.json"]);
+        NSArray *hostileLinks=@[@"{\"Documents/x\":\"C\"}",@"{\"Library\":\"C\"}",@"{\"Library/../x\":\"C\"}",@"{\"/Library/x\":\"C\"}",
+            @"{\"Library/x\":\"../C\"}",@"{\"Library/x\":\"/C\"}",@"{\"Library/x\":1}",@"[]"];
+        for (NSUInteger i=0;i<hostileLinks.count;i++)
+            write_text([NSString stringWithFormat:@"{\"id\":\"x%lu\",\"name\":\"X\",\"workingDirectory\":\"X\",\"executable\":\"X\",\"homeLinks\":%@}",
+                (unsigned long)i,hostileLinks[i]],[homeProfiles stringByAppendingPathComponent:[NSString stringWithFormat:@"x%lu.json",(unsigned long)i]]);
+        NSArray *homed=[TKAppLibrary profilesInDirectory:homeProfiles];
+        assert(homed.count==1 && [homed[0][@"id"] isEqual:@"hl"]);
+        NSString *home=[tmp stringByAppendingPathComponent:@"Home"];
+        assert([fm createDirectoryAtPath:[home stringByAppendingPathComponent:@"Library/Empty"] withIntermediateDirectories:YES attributes:nil error:NULL]);
+        write_text(@"kept",[home stringByAppendingPathComponent:@"Library/Full/file"]);
+        TKAppLibrary *homeLibrary=open_library(documents,[tmp stringByAppendingPathComponent:@"HomeSupport"],homed);
+        NSArray<TKApp *> *homedApps=[homeLibrary discover];
+        assert(homedApps.count==1 && [homedApps[0].profile isEqual:@"hl"]);
+        NSArray *linked=@[@"home link Library/Application Support/Homed -> Documents/C: linked",
+            @"home link Library/Empty -> Documents/C: linked",
+            @"home link Library/Full -> Documents/C: files are there already; left as they are",
+            @"home link Library/Gone -> Documents/Missing: the folder in Documents is missing"];
+        assert([[homeLibrary linkHomeFoldersForApp:homedApps[0] home:home] isEqual:linked]);
+        NSString *homedLink=[home stringByAppendingPathComponent:@"Library/Application Support/Homed"];
+        assert([[fm destinationOfSymbolicLinkAtPath:homedLink error:NULL] isEqual:@"../../Documents/C"]);
+        assert([[fm destinationOfSymbolicLinkAtPath:[home stringByAppendingPathComponent:@"Library/Empty"] error:NULL] isEqual:@"../Documents/C"]);
+        assert([fm fileExistsAtPath:[home stringByAppendingPathComponent:@"Library/Full/file"]]);
+        assert(![fm fileExistsAtPath:[home stringByAppendingPathComponent:@"Library/Gone"]]);
+        // The link is relative to the home directory's Documents, which this test keeps elsewhere:
+        // with Documents in place it leads to the application's folder, and a second pass finds it.
+        assert(!symlink(documents.fileSystemRepresentation,[home stringByAppendingPathComponent:@"Documents"].fileSystemRepresentation));
+        assert([fm fileExistsAtPath:[homedLink stringByAppendingPathComponent:@"C.app/Contents/MacOS/C"]]);
+        assert([[homeLibrary linkHomeFoldersForApp:homedApps[0] home:home][0] hasSuffix:@": present"]);
+        assert(![homeLibrary homeLinksForApp:inPlace].count && ![homeLibrary linkHomeFoldersForApp:inPlace home:home].count);
+
         // Removing an application's folder for Tolkara Management: only a folder that holds
         // an application, never Tolkara's own or Documents, and the profile comes back with its files.
         NSString *managed=[tmp stringByAppendingPathComponent:@"Managed"];
@@ -325,6 +362,6 @@ int main(int argc, const char **argv) {
 
         assert([[NSData dataWithContentsOfFile:fixture] isEqual:original]);
         assert([fm removeItemAtPath:tmp error:&error]);
-        puts("PASS: app library import in place and by copy, profiles, legacy module, order, persistence, integrity, hostile entries, case aliases and folder removal");
+        puts("PASS: app library import in place and by copy, profiles, legacy module, order, persistence, integrity, hostile entries, case aliases, home links and folder removal");
     }
 }
