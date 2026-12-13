@@ -9,6 +9,7 @@ static NativeCodeMemory local_quarantine;
 #endif
 #include "GuestFixups.h"
 #include "GuestLink.h"
+#include "GuestOperatorNew.h"
 #include "GuestProcesses.h"
 #include "GuestRemote.h"
 #include "GuestPaths.h"
@@ -2410,6 +2411,20 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
             }
         }
     LOG("[native] unwind metadata registered for executable and %zu libraries\n", carried.count);
+    {
+        // The application's own global operator new and delete serve the
+        // system's libraries too, as dyld arranges on macOS (GuestOperatorNew.c).
+        static const char *const names[5]={"__Znwm","__Znam","__ZnwmRKSt9nothrow_t","__ZdlPv","__ZdaPv"};
+        void *own[5]={0};
+        for (size_t i=0;i<5;i++) {
+            uint64_t address=0; const char *by=NULL;
+            if (gl_lookup(slot_set(0),&guest.image,guest.path,BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE,names[i],&address,&by) &&
+                inside((void *)(uintptr_t)address,4)) own[i]=(void *)(uintptr_t)address;
+        }
+        ng_operator_new_adopt(own[0],own[1],own[2],own[3],own[4]);
+        if (ng_operator_new_forwarded())
+            LOG("[native] the application defines operator new and delete; the system's libraries use them (%lu pointer slots in %lu images)\n",ng_operator_new_rebound_slots(),ng_operator_new_rebound_images());
+    }
     if(gsv_enabled() && !gsv_code_alias(guest.arena.executable,guest.arena.writable,guest.arena.size)) {
         LOG("[software-vm] cannot register the loader-owned instruction view\n"); goto done;
     }

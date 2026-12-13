@@ -1,0 +1,8 @@
+{
+  "id": "path-of-exile-2",
+  "name": "Path of Exile 2",
+  "workingDirectory": "Path of Exile 2",
+  "executable": "PathOfExileClient.app/Contents/MacOS/Path of Exile 2",
+  "tested": "Steam, macOS arm64 client: not yet started on a device",
+  "notes": "Copy your own installed 'Path of Exile 2' folder (Steam, macOS) with profiles/path-of-exile-2/install.py."
+}
