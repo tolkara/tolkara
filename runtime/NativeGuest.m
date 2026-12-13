@@ -891,6 +891,30 @@ static const struct mach_header *guest_image_header(uint32_t index) {
     if (trace_guest && atomic_fetch_add(&reports,1)<40) LOG("[native] [t%u] _dyld_get_image_header(%u)\n",trace_tid(),index);
     return index ? _dyld_get_image_header(index) : (const struct mach_header *)(guest.base+guest.slide);
 }
+// Diagnostic (--trace-guest): a digest of each of the application's segments as
+// it stands in memory, to compare with the same bytes in its file. A program's
+// code in memory is the file's, byte for byte, as on a Mac.
+#include <CommonCrypto/CommonDigest.h>
+static void trace_segment_digests(void) {
+    const struct mach_header_64 *header=(const struct mach_header_64 *)(guest.base+guest.slide);
+    const struct load_command *command=(const struct load_command *)(header+1);
+    for (uint32_t i=0;i<header->ncmds;i++,command=(const struct load_command *)((const char *)command+command->cmdsize)) {
+        if (command->cmd!=LC_SEGMENT_64) continue;
+        const struct segment_command_64 *segment=(const struct segment_command_64 *)command;
+        if (strcmp(segment->segname,"__TEXT")) continue;
+        unsigned char digest[CC_SHA256_DIGEST_LENGTH]; char text[2*CC_SHA256_DIGEST_LENGTH+1];
+        CC_SHA256((const void *)(segment->vmaddr+guest.slide),(CC_LONG)segment->filesize,digest);
+        for (int j=0;j<CC_SHA256_DIGEST_LENGTH;j++) snprintf(text+2*j,3,"%02x",digest[j]);
+        LOG("[native] segment %s in memory: fileoff=%llu filesize=%llu sha256=%s\n",segment->segname,
+            (unsigned long long)segment->fileoff,(unsigned long long)segment->filesize,text);
+        const struct section_64 *section=(const struct section_64 *)(segment+1);
+        for (uint32_t k=0;k<segment->nsects;k++,section++) {
+            CC_SHA256((const void *)(section->addr+guest.slide),(CC_LONG)section->size,digest);
+            for (int j=0;j<8;j++) snprintf(text+2*j,3,"%02x",digest[j]);
+            LOG("[native]   section %.16s offset=%u size=%llu sha256=%s\n",section->sectname,section->offset,(unsigned long long)section->size,text);
+        }
+    }
+}
 // Diagnostic (--trace-guest): which kinds of task information a program asks for.
 static kern_return_t guest_task_info(task_name_t task, task_flavor_t flavor, task_info_t info, mach_msg_type_number_t *count) {
     static _Atomic unsigned reports;
@@ -1954,6 +1978,7 @@ static void start_slot(size_t slot, int argc, char **argv) {
     asprintf(&executable_argument,"executable_path=%s",guest.path);
     const char *env[]={NULL}, *apple[]={executable_argument,NULL};
     LOG("[native] process slot %zu enters main with %d arguments\n",slot,argc);
+    if (trace_guest) trace_segment_digests();
     int result=((int (*)(int,const char **,const char **,const char **))(guest.image.entry+guest.slide))(argc,(const char **)argv,env,apple);
     LOG("[native] process slot %zu: main returned %d\n",slot,result);
     gp_slot_exit(slot,result);
