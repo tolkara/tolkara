@@ -39,30 +39,7 @@ void AKEnumerateTextKeys(NSString *text, void (^emit)(NSString *, NSString *, un
     }];
 }
 
-// Diagnostic (TOLKARA_TEXT_TRACE=1): the names of the messages a client sends
-// to the text it is given, never the text.
-@interface AKTracedText : NSProxy
-- (instancetype)initWithText:(NSString *)text;
-@end
-@implementation AKTracedText { NSString *_text; }
-- (instancetype)initWithText:(NSString *)text { _text=text; return self; }
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { return [_text methodSignatureForSelector:s]; }
-- (void)forwardInvocation:(NSInvocation *)i {
-    static unsigned reports; if(reports<40) { reports++; AKLog(@"text trace -[NSString %@] main=%d",NSStringFromSelector(i.selector),NSThread.isMainThread); }
-    [i invokeWithTarget:_text];
-}
-- (BOOL)respondsToSelector:(SEL)s { return [_text respondsToSelector:s]; }
-- (BOOL)isKindOfClass:(Class)c {
-    static unsigned reports; if(reports<10) { reports++; AKLog(@"text trace isKindOfClass:%@",NSStringFromClass(c)); }
-    return [_text isKindOfClass:c];
-}
-- (Class)class { return [_text class]; }
-@end
-
 void AKInterpretTextKey(id client,NSString *characters,unsigned short keyCode,NSUInteger modifiers) {
-    static unsigned reports;
-    if(reports<12) { reports++; AKLog(@"text key client=%@ code=%u characters=%lu modern=%d legacy=%d",NSStringFromClass([client class]),keyCode,(unsigned long)characters.length,
-        [client respondsToSelector:NSSelectorFromString(@"insertText:replacementRange:")],[client respondsToSelector:NSSelectorFromString(@"insertText:")]); }
     BOOL shift=(modifiers&(1UL<<17))!=0,option=(modifiers&(1UL<<19))!=0;
     BOOL command=(modifiers&(1UL<<20))!=0,control=(modifiers&(1UL<<18))!=0;
     NSString *name=nil;
@@ -96,15 +73,13 @@ void AKInterpretTextKey(id client,NSString *characters,unsigned short keyCode,NS
         return;
     }
     if(!characters.length || command || control) return;
-    const char *trace=getenv("TOLKARA_TEXT_TRACE");
-    if(trace && *trace=='1') {
-        AKLog(@"text trace insert modifiers=%#lx main=%d",(unsigned long)modifiers,NSThread.isMainThread);
-        characters=(NSString *)[[AKTracedText alloc] initWithText:characters];
-    }
-    SEL insert=NSSelectorFromString(@"insertText:replacementRange:");
-    if([client respondsToSelector:insert]) ((void (*)(id,SEL,id,NSRange))[client methodForSelector:insert])(client,insert,characters,NSMakeRange(NSNotFound,0));
-    else {
-        insert=NSSelectorFromString(@"insertText:");
-        if([client respondsToSelector:insert]) ((void (*)(id,SEL,id))[client methodForSelector:insert])(client,insert,characters);
-    }
+    // Only a view has an input context, and so only a view is asked as an
+    // NSTextInputClient. Any other responder that interprets keys (a view
+    // controller that is the first responder) gets NSResponder's insertText:,
+    // as on macOS, even when it also declares the protocol.
+    SEL insert=NSSelectorFromString(@"insertText:replacementRange:"),legacy=NSSelectorFromString(@"insertText:");
+    BOOL view=[client isKindOfClass:NSClassFromString(@"NSView")];
+    if((view || ![client respondsToSelector:legacy]) && [client respondsToSelector:insert])
+        ((void (*)(id,SEL,id,NSRange))[client methodForSelector:insert])(client,insert,characters,NSMakeRange(NSNotFound,0));
+    else if([client respondsToSelector:legacy]) ((void (*)(id,SEL,id))[client methodForSelector:legacy])(client,legacy,characters);
 }

@@ -8,6 +8,20 @@
 - (void)insertText:(id)text replacementRange:(NSRange)range { self.text=text;self.range=range; }
 - (void)doCommandBySelector:(SEL)selector { self.command=NSStringFromSelector(selector); }
 @end
+// A view is asked as a text input client; another responder with both
+// methods (a view controller) gets NSResponder's insertText:.
+@interface NSView : InputClient
+@property(copy) NSString *legacy;
+@end
+@implementation NSView
+- (void)insertText:(id)text { self.legacy=text; }
+@end
+@interface ControllerClient : InputClient
+@property(copy) NSString *legacy;
+@end
+@implementation ControllerClient
+- (void)insertText:(id)text { self.legacy=text; }
+@end
 int main(void) { @autoreleasepool {
     NSMutableArray<NSDictionary *> *keys = [NSMutableArray new];
     AKEnumerateTextKeys(@"aA@ñ🙂e\u0301\r\n\t", ^(NSString *text, NSString *plain, unsigned short code, NSUInteger mods) {
@@ -31,5 +45,10 @@ int main(void) { @autoreleasepool {
     AKInterpretTextKey(client,@"",123,(1UL<<17)|(1UL<<19));assert([client.command isEqual:@"moveWordLeftAndModifySelection:"]);
     AKInterpretTextKey(client,@"",51,0);assert([client.command isEqual:@"deleteBackward:"]);
     AKInterpretTextKey(client,@"password text must not be logged",0,0);assert([client.text hasPrefix:@"password"]);
+    NSView *view=[NSView new];
+    AKInterpretTextKey(view,@"v",9,0);assert([view.text isEqual:@"v"] && !view.legacy);
+    ControllerClient *controller=[ControllerClient new];
+    AKInterpretTextKey(controller,@"c",8,0);assert([controller.legacy isEqual:@"c"] && !controller.text);
+    AKInterpretTextKey(controller,@"\r",36,0);assert([controller.command isEqual:@"insertNewline:"]);
     puts("software text keys, composed Unicode, text-client ABI, commands and replacement ranges: PASS");
 } }
