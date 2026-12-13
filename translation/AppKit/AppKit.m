@@ -19,6 +19,9 @@ NSApplication *NSApp;
 - (void)ak_placeLayerOfSubview:(NSView *)view;
 @end
 
+@interface NSApplication (AKWindowClosed)
+- (void)ak_windowClosed;
+@end
 @interface NSWindow (ContentLayer)
 - (void)ak_contentLayerChanged;
 @end
@@ -1333,7 +1336,11 @@ static void logLayer(CALayer *layer,unsigned depth) {
 }
 - (void)setIsVisible:(BOOL)visible { visible ? [self ak_orderFront] : [self orderOut:nil]; }
 - (void)makeMainWindow { }   // single game surface; already key
-- (void)close { [self orderOut:nil]; [(NSMutableArray *)NSApp.windows removeObject:self]; }
+- (void)close {
+    [self ak_notify:@"NSWindowWillCloseNotification" selector:@selector(windowWillClose:)];
+    [self orderOut:nil]; [(NSMutableArray *)NSApp.windows removeObject:self];
+    [NSApp ak_windowClosed];
+}
 - (void)sendEvent:(NSEvent *)e {
     if (_processExited) return;
     switch (e.type) {
@@ -1469,6 +1476,19 @@ void AKGuestProcessDidExit(size_t slot) {
 }
 - (void)ak_drain { while (_queue.count) { NSEvent *e = _queue.firstObject; [_queue removeObjectAtIndex:0]; _currentEvent=e; [self sendEvent:e]; } }
 - (void)stop:(id)sender { _running = NO; }
+// As AppKit: once the last window has closed, an application whose delegate
+// says so ends. Asked after the current turn of the run loop, so that a window
+// opened in place of the closed one counts.
+- (void)ak_windowClosed {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_terminating || self->_windows.count) return;
+        SEL selector = @selector(applicationShouldTerminateAfterLastWindowClosed:);
+        if (![self->_delegate respondsToSelector:selector]) return;
+        if (!((BOOL (*)(id, SEL, id))[self->_delegate methodForSelector:selector])(self->_delegate, selector, self)) return;
+        AKLog(@"last window closed: the application asks to end");
+        [self terminate:nil];
+    });
+}
 - (void)terminate:(id)sender {
     (void)sender;
     if(!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{[self terminate:nil];});return; }
