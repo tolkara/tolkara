@@ -973,6 +973,54 @@ static void trace_segment_digests(void) {
         }
     }
 }
+// Diagnostic (--trace-guest): the remaining calls by which a program can learn
+// about its machine and itself, each logged when made, with the result.
+#include <libproc.h>
+#include <sys/xattr.h>
+#include <sys/resource.h>
+#include <sys/times.h>
+#include <wordexp.h>
+#include <mach/mach_host.h>
+static int trace_proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int size) {
+    int result=proc_pidinfo(pid,flavor,arg,buffer,size);
+    LOG("[native] [t%u] proc_pidinfo(pid %s,flavor %d) -> %d errno=%d\n",trace_tid(),pid==getpid()?"self":"other",flavor,result,result>0?0:errno);
+    return result;
+}
+static int trace_proc_listpidspath(uint32_t type,uint32_t typeinfo,const char *path,uint32_t flags,void *buffer,int size) {
+    int result=proc_listpidspath(type,typeinfo,path,flags,buffer,size);
+    LOG("[native] [t%u] proc_listpidspath(type %u) -> %d errno=%d\n",trace_tid(),type,result,result>0?0:errno);
+    return result;
+}
+static int trace_proc_pidfdinfo(int pid,int fd,int flavor,void *buffer,int size) {
+    int result=proc_pidfdinfo(pid,fd,flavor,buffer,size);
+    log_once("[native] [t%u] proc_pidfdinfo(flavor %d) -> %d errno=%d\n",trace_tid(),flavor,result,result>0?0:errno);
+    return result;
+}
+static kern_return_t trace_host_statistics(host_t host,host_flavor_t flavor,host_info_t info,mach_msg_type_number_t *count) {
+    kern_return_t result=host_statistics(host,flavor,info,count);
+    log_once("[native] [t%u] host_statistics(flavor %d) -> %d\n",trace_tid(),(int)flavor,result);
+    return result;
+}
+static ssize_t trace_getxattr(const char *path,const char *name,void *value,size_t size,u_int32_t position,int options) {
+    ssize_t result=getxattr(path,name,value,size,position,options);
+    log_once("[native] [t%u] getxattr(%s) -> %zd errno=%d\n",trace_tid(),name?name:"(null)",result,result<0?errno:0);
+    return result;
+}
+static int trace_getrlimit(int resource,struct rlimit *limit) {
+    int result=getrlimit(resource,limit);
+    log_once("[native] [t%u] getrlimit(%d) -> %d\n",trace_tid(),resource,result);
+    return result;
+}
+static int trace_wordexp(const char *words,wordexp_t *expansion,int flags) {
+    int result=wordexp(words,expansion,flags);
+    LOG("[native] [t%u] wordexp(%zu characters) -> %d\n",trace_tid(),words?strlen(words):0,result);
+    return result;
+}
+static int trace_getsockname(int fd,struct sockaddr *address,socklen_t *length) {
+    int result=getsockname(fd,address,length);
+    log_once("[native] [t%u] getsockname -> %d family=%d\n",trace_tid(),result,!result&&address?address->sa_family:-1);
+    return result;
+}
 // Diagnostic (--trace-guest): which kinds of task information a program asks for.
 static kern_return_t guest_task_info(task_name_t task, task_flavor_t flavor, task_info_t info, mach_msg_type_number_t *count) {
     static _Atomic unsigned reports;
@@ -1175,7 +1223,10 @@ static void *hook(const char *name) {
         HOOK("getsockopt",guest_getsockopt); HOOK("setsockopt",guest_setsockopt);
         HOOK("shutdown",guest_shutdown); HOOK("poll",guest_poll);
         HOOK("sendto",guest_sendto); HOOK("recvfrom",guest_recvfrom);
-        HOOK("gethostname",guest_gethostname); HOOK("task_info",guest_task_info); }
+        HOOK("gethostname",guest_gethostname); HOOK("task_info",guest_task_info);
+        HOOK("proc_pidinfo",trace_proc_pidinfo); HOOK("proc_listpidspath",trace_proc_listpidspath); HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
+        HOOK("host_statistics",trace_host_statistics); HOOK("getxattr",trace_getxattr); HOOK("getrlimit",trace_getrlimit);
+        HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
     if (gv_enabled(&vm_budget) || gsv_enabled()) HOOK("madvise",guest_madvise);
