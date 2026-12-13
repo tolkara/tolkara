@@ -52,6 +52,14 @@ int main() {
     // What the application's new made goes to its delete.
     delete late; delete numbers; operator delete(nothrow); operator delete[](array);
     assert(guest_deletes >= deletes + 5 && !guest_foreign);
+    // An empty array: the application gets a request for a byte, so its header
+    // never puts the object at the start of the next smallest malloc block.
+    for (int i = 0; i < 2000; i++) {
+        char *empty = new char[0];
+        assert(!malloc_size(empty));
+        delete[] empty;
+    }
+    assert(!guest_foreign);
     // A second adoption changes nothing.
     ng_operator_new_adopt((void *)malloc, nullptr, nullptr, (void *)free, nullptr);
     void *still = operator new(16);
