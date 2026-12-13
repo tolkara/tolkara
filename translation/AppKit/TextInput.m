@@ -40,6 +40,9 @@ void AKEnumerateTextKeys(NSString *text, void (^emit)(NSString *, NSString *, un
 }
 
 void AKInterpretTextKey(id client,NSString *characters,unsigned short keyCode,NSUInteger modifiers) {
+    static unsigned reports;
+    if(reports<12) { reports++; AKLog(@"text key client=%@ code=%u characters=%lu modern=%d legacy=%d",NSStringFromClass([client class]),keyCode,(unsigned long)characters.length,
+        [client respondsToSelector:NSSelectorFromString(@"insertText:replacementRange:")],[client respondsToSelector:NSSelectorFromString(@"insertText:")]); }
     BOOL shift=(modifiers&(1UL<<17))!=0,option=(modifiers&(1UL<<19))!=0;
     BOOL command=(modifiers&(1UL<<20))!=0,control=(modifiers&(1UL<<18))!=0;
     NSString *name=nil;
