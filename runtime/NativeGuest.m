@@ -905,13 +905,13 @@ static void trace_segment_digests(void) {
         unsigned char digest[CC_SHA256_DIGEST_LENGTH]; char text[2*CC_SHA256_DIGEST_LENGTH+1];
         CC_SHA256((const void *)(segment->vmaddr+guest.slide),(CC_LONG)segment->filesize,digest);
         for (int j=0;j<CC_SHA256_DIGEST_LENGTH;j++) snprintf(text+2*j,3,"%02x",digest[j]);
-        LOG("[native] segment %s in memory: fileoff=%llu filesize=%llu sha256=%s\n",segment->segname,
+        fprintf(stderr,"[native] segment %s in memory: fileoff=%llu filesize=%llu sha256=%s\n",segment->segname,
             (unsigned long long)segment->fileoff,(unsigned long long)segment->filesize,text);
         const struct section_64 *section=(const struct section_64 *)(segment+1);
         for (uint32_t k=0;k<segment->nsects;k++,section++) {
             CC_SHA256((const void *)(section->addr+guest.slide),(CC_LONG)section->size,digest);
             for (int j=0;j<8;j++) snprintf(text+2*j,3,"%02x",digest[j]);
-            LOG("[native]   section %.16s offset=%u size=%llu sha256=%s\n",section->sectname,section->offset,(unsigned long long)section->size,text);
+            fprintf(stderr,"[native]   section %.16s offset=%u size=%llu sha256=%s\n",section->sectname,section->offset,(unsigned long long)section->size,text);
         }
     }
 }
