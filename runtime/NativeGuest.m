@@ -886,7 +886,15 @@ static int guest_executable_path(char *buffer, uint32_t *size) {
 // A program reads its own load commands there (its UUID, its segments).
 static const struct mach_header *guest_image_header(uint32_t index) {
     extern const struct mach_header *_dyld_get_image_header(uint32_t);
+    static _Atomic unsigned reports;
+    if (trace_guest && atomic_fetch_add(&reports,1)<40) LOG("[native] [t%u] _dyld_get_image_header(%u)\n",trace_tid(),index);
     return index ? _dyld_get_image_header(index) : (const struct mach_header *)(guest.base+guest.slide);
+}
+// Diagnostic (--trace-guest): which kinds of task information a program asks for.
+static kern_return_t guest_task_info(task_name_t task, task_flavor_t flavor, task_info_t info, mach_msg_type_number_t *count) {
+    static _Atomic unsigned reports;
+    if (atomic_fetch_add(&reports,1)<40) LOG("[native] [t%u] task_info(flavor=%u)\n",trace_tid(),(unsigned)flavor);
+    return task_info(task,flavor,info,count);
 }
 static void *guest_dlsym(void *, const char *);
 static void *guest_dlopen(const char *, int);
@@ -1084,7 +1092,7 @@ static void *hook(const char *name) {
         HOOK("getsockopt",guest_getsockopt); HOOK("setsockopt",guest_setsockopt);
         HOOK("shutdown",guest_shutdown); HOOK("poll",guest_poll);
         HOOK("sendto",guest_sendto); HOOK("recvfrom",guest_recvfrom);
-        HOOK("gethostname",guest_gethostname); }
+        HOOK("gethostname",guest_gethostname); HOOK("task_info",guest_task_info); }
     HOOK("uname",guest_uname);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
     if (gv_enabled(&vm_budget) || gsv_enabled()) HOOK("madvise",guest_madvise);
