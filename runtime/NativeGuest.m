@@ -1748,14 +1748,6 @@ fail:
     dlclose(handle);
     return false;
 }
-// Libraries a generic build presents as unavailable: the leaves its
-// Guest/absent.json names (translation/<Leaf>/absent). A build made for one
-// executable says so in its map instead, with a target of "".
-static NSSet *absent_leaves;
-static bool leaf_absent(NSString *install_name) {
-    NSString *leaf=install_name.lastPathComponent;
-    return [absent_leaves containsObject:[leaf hasSuffix:@".dylib"]?[leaf stringByDeletingPathExtension]:leaf];
-}
 // Adapters a generic build uses only for an application whose profile names
 // them in TOLKARA_ADAPTERS (Guest/opt-in.json; translation/<Leaf>/opt-in):
 // workarounds one application needs that would take something from others,
@@ -1766,6 +1758,17 @@ static bool adapter_wanted(NSString *leaf) {
     const char *named=getenv("TOLKARA_ADAPTERS");
     NSArray *wanted=named?[@(named) componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@":, "]]:@[];
     return [wanted containsObject:leaf];
+}
+// Libraries a generic build presents as unavailable: the leaves its
+// Guest/absent.json names (translation/<Leaf>/absent). One that is also
+// opt-in is unavailable only to an application that names it (MetalFX, which
+// Cyberpunk 2077 must not find and Path of Exile 2 uses). A build made for one
+// executable says so in its map instead, with a target of "".
+static NSSet *absent_leaves;
+static bool leaf_absent(NSString *install_name) {
+    NSString *leaf=install_name.lastPathComponent;
+    leaf=[leaf hasSuffix:@".dylib"]?[leaf stringByDeletingPathExtension]:leaf;
+    return [absent_leaves containsObject:leaf] && adapter_wanted(leaf);
 }
 // Our adapter for an install name's leaf, if this build has one (and, for an
 // opt-in adapter, the application asks for it).

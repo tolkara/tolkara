@@ -199,6 +199,7 @@ void AKSetDesignSize(NSView *root, NSSize size) {
 - (UIView *)ak_createNative {
     if (!_editable) {
         UILabel *label = [UILabel new];
+        label.opaque = NO; label.backgroundColor = UIColor.clearColor;
         label.numberOfLines = 0; label.adjustsFontSizeToFitWidth = YES; label.minimumScaleFactor = 0.6;
         return label;
     }
@@ -229,7 +230,9 @@ static NSTextAlignment AKAlignment(NSInteger alignment) {
         label.font = font; label.textColor = color ?: UIColor.labelColor; label.textAlignment = AKAlignment(_alignment);
         NSAttributedString *attributed = self.ak_attributedOrNil;
         if (attributed) label.attributedText = AKUIAttributedString(attributed); else label.text = self.stringValue;
-        label.backgroundColor = _drawsBackground ? AKUIColor(_background) : nil;
+        // Not opaque: an opaque view without a background keeps what it drew before.
+        label.opaque = NO;
+        label.backgroundColor = (_drawsBackground ? AKUIColor(_background) : nil) ?: UIColor.clearColor;
         label.enabled = YES;
     } else if ([native isKindOfClass:UITextField.class]) {
         UITextField *field = (UITextField *)native;

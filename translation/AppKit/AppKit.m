@@ -1346,7 +1346,16 @@ static void logLayer(CALayer *layer,unsigned depth) {
         case NSEventTypeOtherMouseDown: [_contentView otherMouseDown:e]; break;
         case NSEventTypeOtherMouseUp: [_contentView otherMouseUp:e]; break;
         case NSEventTypeOtherMouseDragged: [_contentView otherMouseDragged:e]; break;
-        case NSEventTypeMouseMoved: if (_acceptsMouseMovedEvents) [self.firstResponder mouseMoved:e]; break;
+        case NSEventTypeMouseMoved:
+            if (_acceptsMouseMovedEvents) [self.firstResponder mouseMoved:e];
+            else {
+                // A tracking area that asks for movement (NSTrackingMouseMoved) gets it at its owner.
+                for (NSTrackingArea *area in _contentView.trackingAreas) {
+                    id owner = area.owner;
+                    if ((area.options & 0x2) && [owner respondsToSelector:@selector(mouseMoved:)]) { [owner mouseMoved:e]; break; }
+                }
+            }
+            break;
         case NSEventTypeScrollWheel: [_contentView scrollWheel:e]; break;
     }
 }
