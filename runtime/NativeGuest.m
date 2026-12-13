@@ -2625,6 +2625,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
                 ((void (*)(int,const char **,const char **,const char **))function)(argc,argv,env,apple);
                 startup_count(i+1);
             }
+            if (trace_guest) trace_segment_digests();
             LOG("[native] all %llu initializers returned; entering original main=%p\n",(unsigned long long)guest.image.initializer_count,(void *)(guest.image.entry+guest.slide));
             if([NSProcessInfo.processInfo.arguments containsObject:@"--sample-native"]) schedule_native_sample(mach_thread_self(),1);
             startup_begin("the app is running its own startup",0);
