@@ -23,14 +23,16 @@ static void refuse(id task) {
     if (handler) dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ handler(task); });
 }
 
+// Replaces the method where this class implements it itself: NSTask is a class
+// cluster, and its concrete class has its own launch.
 static IMP replace(Class cls, SEL selector, id block) {
-    Method method = class_getInstanceMethod(cls, selector);
-    return method ? method_setImplementation(method, imp_implementationWithBlock(block)) : NULL;
+    unsigned count = 0; Method *methods = class_copyMethodList(cls, &count); Method found = NULL;
+    for (unsigned i = 0; i < count; i++) if (method_getName(methods[i]) == selector) found = methods[i];
+    free(methods);
+    return found ? method_setImplementation(found, imp_implementationWithBlock(block)) : NULL;
 }
 
-__attribute__((constructor)) static void install(void) {
-    Class cls = NSClassFromString(@"NSTask");
-    if (!cls) return;
+static void install_on(Class cls) {
     replace(cls, NSSelectorFromString(@"launch"), ^(id task) { refuse(task); });
     replace(cls, NSSelectorFromString(@"launchAndReturnError:"), ^BOOL(id task, NSError **error) {
         refuse(task);
@@ -47,4 +49,11 @@ __attribute__((constructor)) static void install(void) {
     wait = (void *)replace(cls, waitSelector, ^(id task) { if (!refused(task)) wait(task, waitSelector); });
     __block int (*pid)(id, SEL) = NULL; SEL pidSelector = NSSelectorFromString(@"processIdentifier");
     pid = (void *)replace(cls, pidSelector, ^int(id task) { return refused(task) ? 0 : pid(task, pidSelector); });
+}
+
+__attribute__((constructor)) static void install(void) {
+    for (NSString *name in @[@"NSTask", @"NSConcreteTask"]) {
+        Class cls = NSClassFromString(name);
+        if (cls) install_on(cls);
+    }
 }
