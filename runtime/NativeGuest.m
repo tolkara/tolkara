@@ -975,7 +975,10 @@ static void trace_segment_digests(void) {
 }
 // Diagnostic (--trace-guest): the remaining calls by which a program can learn
 // about its machine and itself, each logged when made, with the result.
-#include <libproc.h>
+// libproc is not in the iOS SDK; the functions are in libSystem.
+extern int proc_pidinfo(int,int,uint64_t,void *,int);
+extern int proc_listpidspath(uint32_t,uint32_t,const char *,uint32_t,void *,int);
+extern int proc_pidfdinfo(int,int,int,void *,int);
 #include <sys/xattr.h>
 #include <sys/resource.h>
 #include <sys/times.h>
