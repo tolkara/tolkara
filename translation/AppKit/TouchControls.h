@@ -20,8 +20,8 @@
 #define AKTouchControlsColumnWidth 56.0
 // The column layouts' buttons, in this order: the left side's from the top
 // (keyboard, stick, trackpad, Shift, keys 6 to 0), then the right side's
-// (Escape, Tab, keys 1 to 5, Jump).
-enum { AKTouchLeftButtons = 9, AKTouchRightButtons = 8, AKTouchButtonCount = AKTouchLeftButtons + AKTouchRightButtons };
+// (Escape, Tab, run lock, keys 1 to 5, Jump).
+enum { AKTouchLeftButtons = 9, AKTouchRightButtons = 9, AKTouchButtonCount = AKTouchLeftButtons + AKTouchRightButtons };
 // With two columns a side, each side's first two buttons (keyboard and stick;
 // Escape and Tab) stand in the outer column, at the top.
 enum { AKTouchOuterButtons = 2 };
@@ -82,6 +82,12 @@ double AKPointerSpeed(void);
 // movement stick (W, A, S and D) and the right half is the trackpad. It
 // needs trackpad mode: turning either on or off keeps the two consistent.
 @property (nonatomic) BOOL stickEnabled;
+// Run lock (the running figure, column layouts only): holds W, the stick's
+// forward, until turned off (TouchStick.h, AKRunLock), so a character runs
+// while the camera turns, the pointer clicks and menus open. The stick still
+// steers; pulling it back turns the lock off, and so do leaving the app and
+// a layout without the button. Opening the iOS keyboard keeps it on.
+@property (nonatomic) BOOL runLocked;
 @property (nonatomic, readonly) BOOL keyboardVisible;
 // Where the buttons stand (AKTouchLayoutFor). In a column layout this view
 // covers the game's container, taking touches only on its buttons, which

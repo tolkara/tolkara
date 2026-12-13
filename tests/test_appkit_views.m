@@ -137,16 +137,16 @@ static void touch_layout_tests(void) {
     check_touch_layout(layout, duo, UIEdgeInsetsZero, 1);
     assert(!memcmp(&layout, &mirrored, sizeof layout) && CGRectEqualToRect(layout.game, CGRectMake(56, 0, 839, 669)));
     assert(CGRectEqualToRect(layout.buttons[0], CGRectMake(6, 132, 44, 44)) && CGRectEqualToRect(layout.buttons[8], CGRectMake(6, 548, 44, 44)));
-    assert(CGRectEqualToRect(layout.buttons[9], CGRectMake(901, 132, 44, 44)) && CGRectEqualToRect(layout.buttons[16], CGRectMake(901, 496, 44, 44)));
-    // An iPad: one full-size column a side, in the middle of the height, the
-    // rows level and Jump beside key 0; also upright.
+    assert(CGRectEqualToRect(layout.buttons[9], CGRectMake(901, 132, 44, 44)) && CGRectEqualToRect(layout.buttons[17], CGRectMake(901, 548, 44, 44)));
+    // An iPad: one full-size column a side, nine buttons each, in the middle of
+    // the height, the rows level and Jump beside key 0; also upright.
     CGSize pad = CGSizeMake(1376, 1032);
     UIEdgeInsets padSafe = UIEdgeInsetsMake(0, 0, 20, 0);
     layout = AKTouchLayoutFor(pad, padSafe, none);
     check_touch_layout(layout, pad, padSafe, 1);
     assert(CGRectEqualToRect(layout.game, CGRectMake(56, 0, 1264, 1032)));
     assert(CGRectEqualToRect(layout.buttons[0], CGRectMake(6, 276, 44, 44)) && CGRectEqualToRect(layout.buttons[8], CGRectMake(6, 692, 44, 44)));
-    assert(CGRectEqualToRect(layout.buttons[9], CGRectMake(1326, 328, 44, 44)) && CGRectEqualToRect(layout.buttons[16], CGRectMake(1326, 692, 44, 44)));
+    assert(CGRectEqualToRect(layout.buttons[9], CGRectMake(1326, 276, 44, 44)) && CGRectEqualToRect(layout.buttons[17], CGRectMake(1326, 692, 44, 44)));
     check_touch_layout(AKTouchLayoutFor(CGSizeMake(1032, 1376), padSafe, none), CGSizeMake(1032, 1376), padSafe, 1);
     check_touch_layout(AKTouchLayoutFor(CGSizeMake(1133, 744), padSafe, none), CGSizeMake(1133, 744), padSafe, 1);
     // An iPhone on its side (iPhone 17 Pro): two columns a side at full size,
@@ -162,7 +162,9 @@ static void touch_layout_tests(void) {
     assert(CGRectEqualToRect(layout.buttons[0], CGRectMake(12, 22, 44, 44)) && CGRectEqualToRect(layout.buttons[1], CGRectMake(12, 73, 44, 44)));
     assert(CGRectEqualToRect(layout.buttons[2], CGRectMake(68, 22, 44, 44)) && CGRectEqualToRect(layout.buttons[8], CGRectMake(68, 328, 44, 44)));
     assert(CGRectEqualToRect(layout.buttons[9], CGRectMake(818, 22, 44, 44)) && CGRectEqualToRect(layout.buttons[10], CGRectMake(818, 73, 44, 44)));
-    assert(CGRectEqualToRect(layout.buttons[11], CGRectMake(762, 73, 44, 44)) && CGRectEqualToRect(layout.buttons[16], CGRectMake(762, 328, 44, 44)));
+    // The run lock fills the inner column's top row, above key 1; Jump is beside key 0.
+    assert(CGRectEqualToRect(layout.buttons[11], CGRectMake(762, 22, 44, 44)) && CGRectEqualToRect(layout.buttons[12], CGRectMake(762, 73, 44, 44)));
+    assert(CGRectEqualToRect(layout.buttons[17], CGRectMake(762, 328, 44, 44)));
     for (unsigned i = 0; i < AKTouchButtonCount; i++) if (layout.buttons[i].origin.x < 62 || CGRectGetMaxX(layout.buttons[i]) > 812)
         assert(CGRectGetMaxY(layout.buttons[i]) < 201 - 63);
     // The largest and a small one with insets, and one without (two columns
@@ -575,7 +577,7 @@ int main(void) { @autoreleasepool {
     assert(tapDown.type == NSEventTypeLeftMouseDown && tapUp.type == NSEventTypeLeftMouseUp);
     assert(CGPointEqualToPoint(tapDown.locationInWindow, CGPointMake(0, 1)) && CGPointEqualToPoint(tapUp.locationInWindow, CGPointMake(0, 1)));
     // The side strip: a column in it and one mirroring it at the other edge.
-    // On the right Escape, Tab, keys 1 to 5 and Jump; on the left keyboard,
+    // On the right Escape, Tab, run lock, keys 1 to 5 and Jump; on the left keyboard,
     // stick, trackpad, Shift and keys 6 to 0. Shrunk, then hidden from the bottom
     // when they do not fit; a key button holds its key while touched.
     // (UIControl actions need a UIApplication, so the handlers are called directly.)
@@ -590,10 +592,12 @@ int main(void) { @autoreleasepool {
     controls.layout = AKTouchLayoutFor(controls.frame.size, UIEdgeInsetsZero, CGRectMake(556, 0, 44, 300));
     [controls layoutIfNeeded];
     assert(controls.vertical);
-    // 300 points: eight buttons a column shrink to 34 on a 40-point pitch, and seven fit.
+    // 300 points: nine buttons a column shrink to 34 on a 40-point pitch, and seven fit.
+    UIButton *run = [controls valueForKey:@"_runButton"];
     assert(CGRectEqualToRect(escape.frame, CGRectMake(561, 0, 34, 34)) && tab.frame.origin.y == 40);
-    assert(quick[0].frame.origin.y == 80 && quick[1].frame.origin.y == 120 && quick[4].frame.origin.y == 240 && CGRectGetMidX(quick[4].frame) == 578);
-    assert(jump.hidden && jump.frame.origin.y == 280 && CGRectGetMidX(jump.frame) == 578);
+    assert(!run.hidden && run.frame.origin.y == 80 && CGRectGetMidX(run.frame) == 578);
+    assert(quick[0].frame.origin.y == 120 && quick[1].frame.origin.y == 160 && !quick[3].hidden && CGRectGetMidX(quick[4].frame) == 578);
+    assert(quick[4].hidden && quick[4].frame.origin.y == 280 && jump.hidden && jump.frame.origin.y == 320 && CGRectGetMidX(jump.frame) == 578);
     assert(CGRectGetMidX(keyboardButton.frame) == 22 && keyboardButton.frame.origin.y == 0);
     UIButton *shift = [controls valueForKey:@"_shiftButton"];
     assert(!shift.hidden && CGRectGetMidX(shift.frame) == 22 && shift.frame.origin.y == 120);
@@ -634,10 +638,21 @@ int main(void) { @autoreleasepool {
     // The toggles are not key buttons.
     [(id)controls quickKeyDown:keyboardButton];
     assert(![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
-    // Room for all at full size (nine on the left): Jump at the bottom of the right column, holding Space.
+    // The run lock is not a key button either: it holds W until turned off,
+    // once, however often it is turned on.
+    [(id)controls quickKeyDown:run];
+    assert(![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
+    controls.runLocked = YES; controls.runLocked = YES;
+    NSEvent *forward = next_input();
+    assert(forward.type == NSEventTypeKeyDown && forward.keyCode == 13 && [forward.characters isEqual:@"w"]);
+    assert(![NSApp nextEventMatchingMask:UINT64_MAX untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO]);
+    controls.runLocked = NO;
+    forward = next_input();
+    assert(forward.type == NSEventTypeKeyUp && forward.keyCode == 13);
+    // Room for all at full size (nine a side): Jump at the bottom of the right column, holding Space.
     controls.frame = CGRectMake(0, 0, 600, 480);
     controls.layout = AKTouchLayoutFor(controls.frame.size, UIEdgeInsetsZero, CGRectMake(556, 0, 44, 480)); [controls layoutIfNeeded];
-    assert(!jump.hidden && CGRectEqualToRect(jump.frame, CGRectMake(556, 364, 44, 44)) && !quick[9].hidden);
+    assert(!jump.hidden && CGRectEqualToRect(jump.frame, CGRectMake(556, 416, 44, 44)) && !quick[9].hidden && !run.hidden);
     [(id)controls quickKeyDown:jump];
     quickKey = next_input();
     assert(quickKey.type == NSEventTypeKeyDown && quickKey.keyCode == 49 && [quickKey.characters isEqual:@" "]);

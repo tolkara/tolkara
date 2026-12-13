@@ -11,7 +11,7 @@ login button) takes the tap.
 
 The buttons stand in columns at the left and right edges of the screen, and
 the game draws between them. On the right, from the top: Escape, Tab (e.g. to
-select a target), **1** to **5** and Jump; on the left: the keyboard, stick,
+select a target), run lock, **1** to **5** and Jump; on the left: the keyboard, stick,
 trackpad and Shift buttons and **6** to **0**. Jump holds Space, and each key
 button its key (a US keyboard's), for as long as it is touched. Only the
 buttons take touches. The columns keep a black background; the game sees a
@@ -34,18 +34,17 @@ wide. Where the height is short they shrink together, down to 34 points on a
 40-point pitch; buttons that still do not fit are hidden from the bottom up.
 The columns end 8 points above the bottom inset (the home indicator's).
 Except on the Duo, both sides share one grid of rows, standing in the middle
-of the height: the rows are level on both sides, and the right side, one
-button shorter, stands at the bottom, so Jump is beside key **0**.
+of the height: the rows are level on both sides, and Jump is beside key **0**.
 
-**iPad.** One column a side: nine buttons on the left, eight on the right. A
+**iPad.** One column a side: nine buttons on each. A
 13-inch iPad on its side (1376 by 1032 points) gives the game 1264 by 1032.
 The controls stay off on iPad until **On-Screen Controls** turns them on.
 
 **iPhone.** On its side an iPhone is too short for nine full-size buttons in
 one column (402 points on an iPhone 17 Pro), so each side has two. The inner
 column, next to the game, has the buttons a thumb uses in play: the trackpad
-and Shift buttons and **6** to **0** on the left, **1** to **5** and Jump on
-the right. It stands just past the side inset, where the Dynamic Island or a
+and Shift buttons and **6** to **0** on the left, run lock, **1** to **5**
+and Jump on the right. It stands just past the side inset, where the Dynamic Island or a
 rounded corner would hide part of the game. The outer column stands in that inset and has only each side's
 first two buttons, in the top two rows, above the island: the keyboard and
 stick buttons on the left, Escape and Tab on the right. On a screen with side
@@ -66,7 +65,7 @@ reporting it when the game hides the status bar.
 
 **The row.** Jump, the movement stick, the trackpad and the keyboard, at the
 bottom right over the game, which keeps the whole screen. It has no number,
-Escape, Tab or Shift buttons, and it moves up with the iOS keyboard.
+Escape, Tab, Shift or run lock buttons, and it moves up with the iOS keyboard.
 
 **Movement stick.** The stick button turns it on (cyan) or off; the choice is
 kept, and it is on by default on iPhone. With it on, a touch that lands on the
@@ -80,6 +79,18 @@ needs trackpad mode: turning it on turns trackpad mode on, and turning
 trackpad mode off turns it off. The keys are those of a US keyboard's W, A, S
 and D; what they do is the game's binding (World of Warcraft turns with A and
 D, and strafes with them while the right button is held).
+
+**Run lock.** The running figure (right side, above **1**, column layouts
+only) holds W, the stick's forward, until it is tapped again; it is cyan
+while on. A character runs on its own while one hand turns the camera (camera
+mode turns a World of Warcraft character with it), clicks with the pointer,
+opens menus or presses the other buttons. The stick still works: its forward
+adds nothing and lifting it keeps the run going, its sideways keys pass
+through (World of Warcraft turns with A and D), and pulling it back turns
+the lock off, as a game's own autorun stops. Leaving Tolkara, and a layout
+without the button (the row), turn it off too; opening the iOS keyboard (to
+chat) keeps it on. The merging of the lock and the stick is `AKRunLock` in
+`translation/AppKit/TouchStick.c`.
 
 **Camera mode.** A game whose profile sets `TOLKARA_TOUCH_MODE=camera` (both
 World of Warcraft profiles) starts in camera mode, made for games played with
