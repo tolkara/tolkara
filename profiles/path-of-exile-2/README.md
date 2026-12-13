@@ -1,8 +1,10 @@
 # Path of Exile 2
 
-**Status: experimental.** The game's own updater runs on the iPad, finds the
-client current and downloads the game data. See
-[COMPATIBILITY.md](../../COMPATIBILITY.md) for what has been tried beyond that.
+**Status: experimental.** On an iPad Pro M5 the game's own updater runs, finds
+the client current and downloads the game data; the client then plays its
+opening cinematic with sound and shows the login screen and the Options
+panel, with keyboard and pointer. Signing in and playing have not been tried.
+See [COMPATIBILITY.md](../../COMPATIBILITY.md).
 
 Path of Exile 2 has a macOS arm64 client (version 1.0, December 2026). The same
 application is in the Steam install (`PathOfExileClient.app`) and in the
@@ -52,7 +54,9 @@ Start **Path of Exile 2** in Tolkara. The game's updater window opens and
 downloads the game data, about 150 GB, into
 `Documents/Path of Exile 2/Content.ggpk`. Keep Tolkara in front while it does:
 iPadOS stops an app in the background. An interrupted download goes on at the
-next start. Then **Launch**.
+next start. Then **Launch**; once the data is complete, later starts go
+straight to the game. Space or Escape skips the opening cinematic. Escape on
+the login screen quits the game.
 
 ## What the profile and the runtime do
 
