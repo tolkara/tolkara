@@ -913,6 +913,28 @@ static bool setup_tls(GuestImage *image, uint64_t slide, const char *name) {
     guest_tls_count++;
     return true;
 }
+// "Is this macOS at least version N?" (what @available(macOS N, *) compiles
+// to). iPadOS is asked about a platform it is not and answers no to every
+// version, so a Mac application takes the path it keeps for systems older than
+// any it supports. The answer here is the Mac one: macOS and iPadOS carry the
+// same version number since 26, and before that macOS was three behind
+// (iPadOS 18 with macOS 15). Checks for other platforms go to the system.
+typedef struct { uint32_t platform, version; } GuestBuildVersion;
+static bool guest_availability_check(uint32_t count, GuestBuildVersion versions[]) {
+    extern bool _availability_version_check(uint32_t, GuestBuildVersion[]);
+    for (uint32_t i=0;i<count;i++) {
+        if (versions[i].platform!=1) continue;   // PLATFORM_MACOS
+        NSOperatingSystemVersion host=NSProcessInfo.processInfo.operatingSystemVersion;
+        NSInteger major=host.majorVersion>=26?host.majorVersion:host.majorVersion-3;
+        uint32_t mac=(uint32_t)((major<<16)|((host.minorVersion&0xff)<<8)|(host.patchVersion&0xff));
+        static _Atomic unsigned reports;
+        if (atomic_fetch_add(&reports,1)<12)
+            LOG("[native] is macOS at least %u.%u.%u: %s (this is %ld.%ld.%ld)\n",versions[i].version>>16,(versions[i].version>>8)&0xff,
+                versions[i].version&0xff,versions[i].version<=mac?"yes":"no",(long)major,(long)host.minorVersion,(long)host.patchVersion);
+        return versions[i].version<=mac;
+    }
+    return _availability_version_check(count,versions);
+}
 static int guest_executable_path(char *buffer, uint32_t *size) {
     size_t required=strlen(guest.path)+1;
     if (!size) { errno=EINVAL; return -1; }
@@ -1132,6 +1154,7 @@ static void *hook(const char *name) {
     HOOK("__ulock_wait",guest_ulock_wait);
     HOOK("CFBundleGetMainBundle",guest_cf_main_bundle);
     HOOK("_NSGetExecutablePath",guest_executable_path);
+    HOOK("_availability_version_check",guest_availability_check);
     HOOK("_dyld_get_image_header",guest_image_header);
     HOOK("_tlv_bootstrap",guest_tlv_bootstrap);
     HOOK("dyld_stub_binder",guest_unexpected_lazy_bind);
