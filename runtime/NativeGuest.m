@@ -982,7 +982,6 @@ extern int proc_pidfdinfo(int,int,int,void *,int);
 #include <sys/xattr.h>
 #include <sys/resource.h>
 #include <sys/times.h>
-#include <wordexp.h>
 #include <mach/mach_host.h>
 static int trace_proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int size) {
     int result=proc_pidinfo(pid,flavor,arg,buffer,size);
@@ -1014,10 +1013,11 @@ static int trace_getrlimit(int resource,struct rlimit *limit) {
     log_once("[native] [t%u] getrlimit(%d) -> %d\n",trace_tid(),resource,result);
     return result;
 }
-static int trace_wordexp(const char *words,wordexp_t *expansion,int flags) {
-    int result=wordexp(words,expansion,flags);
-    LOG("[native] [t%u] wordexp(%zu characters) -> %d\n",trace_tid(),words?strlen(words):0,result);
-    return result;
+// wordexp runs a shell, which an iPad app has not: the answer is its "no shell" failure.
+static int trace_wordexp(const char *words,void *expansion,int flags) {
+    (void)expansion; (void)flags;
+    LOG("[native] [t%u] wordexp(%zu characters): no shell on this system\n",trace_tid(),words?strlen(words):0);
+    return 1;   // WRDE_BADCHAR-class failure
 }
 static int trace_getsockname(int fd,struct sockaddr *address,socklen_t *length) {
     int result=getsockname(fd,address,length);
