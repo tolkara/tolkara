@@ -20,7 +20,9 @@
 // the application's operator new returns is taken to be inside a block of its
 // own (a header before the object), as it is for the programs seen so far; a
 // program whose operator new returned bare malloc blocks would have them
-// freed directly, which is what its operator delete would have done.
+// freed directly, which is what its operator delete would have done. One case
+// is not told apart: an empty object the application itself allocated (not
+// through these forwarders) and a system library frees.
 //
 // The forwarders are also this image's own strong definitions of the five
 // functions: where dyld applies an app's definitions to the shared cache by
@@ -98,21 +100,27 @@ static inline int host_delete(void *pointer) {
     return 1;
 }
 
+// A request for no bytes is forwarded as one for a byte. The application's
+// header may be as large as malloc's smallest block; an empty object would
+// then sit exactly where the next small block starts and be taken for the
+// system's own when it is freed (a zero-length array in CoreAudio was).
+static inline size_t forwarded(size_t size) { return size ? size : 1; }
+
 EXPORT void *operator new(size_t size) {
     NewFunction function = guest_new.load(std::memory_order_acquire);
-    return function ? function(size) : host_new(size, 0);
+    return function ? function(forwarded(size)) : host_new(size, 0);
 }
 
 EXPORT void *operator new[](size_t size) {
     NewFunction function = guest_new_array.load(std::memory_order_acquire);
-    return function ? function(size) : host_new(size, 0);
+    return function ? function(forwarded(size)) : host_new(size, 0);
 }
 
 EXPORT void *operator new(size_t size, const std::nothrow_t &tag) noexcept {
     NothrowFunction nothrow = guest_new_nothrow.load(std::memory_order_acquire);
-    if (nothrow) return nothrow(size, &tag);
+    if (nothrow) return nothrow(forwarded(size), &tag);
     NewFunction function = guest_new.load(std::memory_order_acquire);
-    return function ? function(size) : host_new(size, 1);
+    return function ? function(forwarded(size)) : host_new(size, 1);
 }
 
 EXPORT void operator delete(void *pointer) noexcept {
@@ -134,7 +142,7 @@ EXPORT void operator delete[](void *pointer) noexcept {
 static void *forward_new_nothrow(size_t size) { return operator new(size, std::nothrow); }
 static void *forward_new_array_nothrow(size_t size) {
     NewFunction function = guest_new_array.load(std::memory_order_acquire);
-    return function ? function(size) : host_new(size, 1);
+    return function ? function(forwarded(size)) : host_new(size, 1);
 }
 
 // One pointer slot: a system function's address (pointer authentication bits,

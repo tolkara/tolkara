@@ -1422,11 +1422,19 @@ void AKGuestProcessDidExit(size_t slot) {
 - (BOOL)isActive { return _active; }
 - (void)ak_becameActive:(NSNotification *)notification {
     (void)notification;
-    if(!_active) { _active=YES; AKLog(@"application became active"); [self ak_notify:@"NSApplicationDidBecomeActiveNotification" sel:@selector(applicationDidBecomeActive:)]; }
+    if(!_active) {
+        // As AppKit: "will" before "did" (Path of Exile 2 keeps its own active flag from the first).
+        [self ak_notify:@"NSApplicationWillBecomeActiveNotification" sel:@selector(applicationWillBecomeActive:)];
+        _active=YES; AKLog(@"application became active");
+        [self ak_notify:@"NSApplicationDidBecomeActiveNotification" sel:@selector(applicationDidBecomeActive:)];
+    }
 }
 - (void)ak_resignedActive:(NSNotification *)notification {
     (void)notification;
-    if(_active) { _active=NO; [self ak_notify:@"NSApplicationDidResignActiveNotification" sel:@selector(applicationDidResignActive:)]; }
+    if(_active) {
+        [self ak_notify:@"NSApplicationWillResignActiveNotification" sel:@selector(applicationWillResignActive:)];
+        _active=NO; [self ak_notify:@"NSApplicationDidResignActiveNotification" sel:@selector(applicationDidResignActive:)];
+    }
 }
 - (void)activateIgnoringOtherApps:(BOOL)f { (void)f; if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive) [self ak_becameActive:nil]; }
 - (void)ak_notify:(NSString *)name sel:(SEL)sel {
