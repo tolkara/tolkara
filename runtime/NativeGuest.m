@@ -988,10 +988,27 @@ static int trace_proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int s
     LOG("[native] [t%u] proc_pidinfo(pid %s,flavor %d) -> %d errno=%d\n",trace_tid(),pid==getpid()?"self":"other",flavor,result,result>0?0:errno);
     return result;
 }
-static int trace_proc_listpidspath(uint32_t type,uint32_t typeinfo,const char *path,uint32_t flags,void *buffer,int size) {
-    int result=proc_listpidspath(type,typeinfo,path,flags,buffer,size);
-    LOG("[native] [t%u] proc_listpidspath(type %u) -> %d errno=%d\n",trace_tid(),type,result,result>0?0:errno);
-    return result;
+// "Which processes have this file open?" An iPad app may not ask about other
+// processes and is refused outright, where a Mac lists at least the asker when
+// it holds the file itself. Other processes cannot have an app's own files
+// open here, so the truthful answer is this process alone, if it has the path
+// (or, for a folder, something under it) open.
+static int guest_proc_listpidspath(uint32_t type,uint32_t typeinfo,const char *path,uint32_t flags,void *buffer,int size) {
+    int result=proc_listpidspath(type,typeinfo,path,flags,buffer,size), code=errno;
+    if (result<=0 && path) {
+        char wanted[PATH_MAX], held[PATH_MAX];
+        if (!realpath(path,wanted)) snprintf(wanted,sizeof wanted,"%s",path);
+        size_t length=strlen(wanted); bool mine=false;
+        for (int fd=0, limit=getdtablesize(); fd<limit && !mine; fd++)
+            if (fcntl(fd,F_GETPATH,held)==0 && !strncmp(held,wanted,length) && (!held[length] || held[length]=='/')) mine=true;
+        if (trace_guest) log_once("[native] [t%u] proc_listpidspath(%s) refused (errno %d); answering %s\n",trace_tid(),strrchr(wanted,'/')?strrchr(wanted,'/')+1:wanted,code,mine?"this process":"none");
+        if (!mine) { errno=0; return 0; }
+        if (!buffer || size<(int)sizeof(int)) return (int)sizeof(int);
+        *(int *)buffer=getpid();
+        return (int)sizeof(int);
+    }
+    if (trace_guest) log_once("[native] [t%u] proc_listpidspath -> %d\n",trace_tid(),result);
+    errno=code; return result;
 }
 static int trace_proc_pidfdinfo(int pid,int fd,int flavor,void *buffer,int size) {
     int result=proc_pidfdinfo(pid,fd,flavor,buffer,size);
@@ -1227,10 +1244,11 @@ static void *hook(const char *name) {
         HOOK("shutdown",guest_shutdown); HOOK("poll",guest_poll);
         HOOK("sendto",guest_sendto); HOOK("recvfrom",guest_recvfrom);
         HOOK("gethostname",guest_gethostname); HOOK("task_info",guest_task_info);
-        HOOK("proc_pidinfo",trace_proc_pidinfo); HOOK("proc_listpidspath",trace_proc_listpidspath); HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
+        HOOK("proc_pidinfo",trace_proc_pidinfo); HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
         HOOK("host_statistics",trace_host_statistics); HOOK("getxattr",trace_getxattr); HOOK("getrlimit",trace_getrlimit);
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
+    HOOK("proc_listpidspath",guest_proc_listpidspath);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
     if (gv_enabled(&vm_budget) || gsv_enabled()) HOOK("madvise",guest_madvise);
     HOOK("memcpy",guest_memcpy); HOOK("memmove",guest_memmove); HOOK("memset",guest_memset);
