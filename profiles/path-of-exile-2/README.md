@@ -88,21 +88,35 @@ The macOS client reads controllers only through Steam, which is not on the
 device, so each button sends a key or a mouse button and the game keeps its
 keyboard and mouse interface. Choose WASD movement in the game.
 
-| Button | Sends | Button | Sends |
-| --- | --- | --- | --- |
-| Left stick (left half) | W A S D | Right stick (right half) | Pointer around the character |
-| L1 | T | R1 | Right mouse button |
-| L2 | Control (held) | R2 | R |
-| L3 | F | R3 | Middle mouse button |
-| Up | 1 | Triangle | E |
-| Right | 2 | Square | Q |
-| Left | I | Circle | Space |
-| Down | Tab | Cross | Left mouse button |
-| | | Options | Escape |
+| Button | Sends | What the game does with it by default |
+| --- | --- | --- |
+| Left stick (left half) | W A S D | Move |
+| Right stick (right half) | Pointer around the character | Aim |
+| Cross | Left mouse button | Skill 1, and interact or pick up |
+| Circle | Space | Dodge roll |
+| Square | Q | Skill 4 |
+| Triangle | E | Skill 5 |
+| R1 | Right mouse button | Skill 3 |
+| R2 | R | Skill 6 |
+| R3 | Middle mouse button | Skill 2 |
+| L1 | T | Skill 7 |
+| L2 | Control (held) | Second set: with Square, Triangle, R2, L1 or L3 it is skill 9 to 13 |
+| L3 | F | Skill 8 |
+| Left | 1 | Flask 1 (life) |
+| Right | 2 | Flask 2 (mana) |
+| Down | Tab | Map |
+| Up | I | Inventory |
+| Options | Escape | Menu, and closes panels |
 
-What a key does is the game's own binding (Options, Input); these follow its
-skill keys and Space for the dodge roll, and were chosen without playing. To
-change one, edit `TOLKARA_TOUCH_GAMEPAD` in `profile.json` or rebind the key
+The keys are the game's defaults for WASD movement, read from the settings
+file the game writes (`Preferences/poe2_production_Config.ini`,
+`[WASD_ACTION_KEYS]`). The buttons follow what guides give for the game's
+controller layout on other systems where they agree: Cross interacts, Circle
+rolls, L2 holds the second set of skills, Left and Right are the flasks and
+Down is the map. The guides disagree about the rest, and Options is Escape
+here, not the inventory, because nothing else closes a panel.
+
+What a key does is the game's own binding (Options, Input). To change one, edit `TOLKARA_TOUCH_GAMEPAD` in `profile.json` or rebind the key
 in the game. The controller button in the left column switches to a pointer
 for menus. Tested only on our own test screen in the iPhone Duo simulator,
 not yet in the game.

@@ -8,7 +8,7 @@
   },
   "environment": {
     "TOLKARA_TOUCH_MODE": "gamepad",
-    "TOLKARA_TOUCH_GAMEPAD": "cross=lmb,square=q,triangle=e,circle=space,r1=rmb,r2=r,r3=mmb,l1=t,l2=ctrl,l3=f,up=1,right=2,left=i,down=tab,options=esc"
+    "TOLKARA_TOUCH_GAMEPAD": "cross=lmb,circle=space,square=q,triangle=e,r1=rmb,r2=r,r3=mmb,l1=t,l2=ctrl,l3=f,left=1,right=2,down=tab,up=i,options=esc"
   },
   "tested": "1.0.0.3.3 (Steam's macOS arm64 client run as the standalone client), iPad Pro M5: updater, data download, cinematic and login screen; signing in and play untried",
   "notes": "Copy the game's application with profiles/path-of-exile-2/install.py. It runs as the standalone client: there is no Steam on the iPad. The game downloads its own data on first start and you sign in with your Path of Exile account. See profiles/path-of-exile-2/README.md."
