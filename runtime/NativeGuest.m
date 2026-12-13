@@ -882,6 +882,7 @@ static int guest_executable_path(char *buffer, uint32_t *size) {
     if (!buffer || *size<required) { *size=(uint32_t)required; return -1; }
     memcpy(buffer,guest.path,required); return 0;
 }
+static bool trace_guest;
 // Image 0 is the program itself: the application's header, not the host's.
 // A program reads its own load commands there (its UUID, its segments).
 static const struct mach_header *guest_image_header(uint32_t index) {
@@ -913,7 +914,6 @@ static void guest_abort(void) __attribute__((noreturn));
 // Opt-in tracing (--trace-guest): the guest's failed file access, the
 // directories it creates and the environment variables it reads. Off by
 // default, and then the guest binds straight to libc for these.
-static bool trace_guest;
 static int guest_open(const char *, int, ...);
 static int guest_openat(int, const char *, int, ...);
 static int guest_stat(const char *, struct stat *);
