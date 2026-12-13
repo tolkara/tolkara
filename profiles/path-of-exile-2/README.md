@@ -1,0 +1,100 @@
+# Path of Exile 2
+
+**Status: experimental.** The game's own updater runs on the iPad, finds the
+client current and downloads the game data. See
+[COMPATIBILITY.md](../../COMPATIBILITY.md) for what has been tried beyond that.
+
+Path of Exile 2 has a macOS arm64 client (version 1.0, December 2026). The same
+application is in the Steam install (`PathOfExileClient.app`) and in the
+standalone client's install (`Path of Exile 2.app`); the executables are
+identical. Nothing from the game is included here.
+
+## Steam or standalone
+
+Started by Steam, the game signs in through the Steam client that is running
+beside it. There is no Steam client on the iPad, and with Steam's `SteamAppId`
+set the game quits when it does not find one. Started without it, the same
+application is Grinding Gear Games' standalone client: it patches itself and
+its data from the publisher's servers and you sign in with your Path of Exile
+account. That is how this profile runs it.
+
+If your account was made through Steam, give it an e-mail address and a
+password on pathofexile.com first; the same characters are then there in the
+standalone client.
+
+## Setting up
+
+Build and install Tolkara with the `libcurl.4` adapter (the game does all its
+HTTP through libcurl, which iPadOS does not have):
+
+```bash
+tools/build_curl.sh
+```
+
+and in `local.env`:
+
+```
+TOLKARA_EXPERIMENTAL_ADAPTERS=libcurl.4
+```
+
+Then install Tolkara ([docs/BUILDING.md](../../docs/BUILDING.md)) and copy the
+application bundle, about 130 MB:
+
+```bash
+python3 profiles/path-of-exile-2/install.py
+```
+
+It takes Steam's copy, or the standalone client's, or the bundle you name with
+`--source`. On the iPad it becomes
+`Documents/Path of Exile 2/Path of Exile 2.app`.
+
+Start **Path of Exile 2** in Tolkara. The game's updater window opens and
+downloads the game data, about 150 GB, into
+`Documents/Path of Exile 2/Content.ggpk`. Keep Tolkara in front while it does:
+iPadOS stops an app in the background. An interrupted download goes on at the
+next start. Then **Launch**.
+
+## What the profile and the runtime do
+
+- The game keeps its data, and expects its own application, in
+  `~/Library/Application Support/Path of Exile 2`. The profile's `homeLinks`
+  makes that folder a link to `Documents/Path of Exile 2`, so the client finds
+  itself at the place it would have installed itself to and the data is yours
+  to see in the Files app.
+- At each start the client hashes its own executable and compares it with the
+  one the patch server names. When they match it goes on; when Grinding Gear
+  Games has released a new client they do not, and the game downloads the
+  new application and tries to start it to replace itself. An iPad app cannot
+  start programs, so that step fails with the game's message "Path of Exile
+  has encountered an unknown problem". Copy the updated application from your
+  Mac again (`install.py`) after the game has updated there.
+- The game defines the C++ `operator new` and `delete`; the loader makes the
+  system's libraries use them, as dyld does on macOS.
+- The updater's window and the game's view come from storyboards; its
+  controls are AppKit controls drawn by UIKit ones.
+
+**Execution mode.** Developer service. The application and its libraries need
+about 148 MB of prepared memory, 43 s per launch on an iPad Pro M5.
+
+## Online game and account risk
+
+Path of Exile 2 is an online game, and Grinding Gear Games does not support
+Tolkara. Playing on a system the game was not released for may be against its
+terms of use. Tolkara does not change the game, but your account could still be
+suspended or banned. That risk is yours alone; read "Online games and account
+risk" in the [README](../../README.md).
+
+What is known about the publisher and compatibility layers:
+
+- December 2024: at its early access launch the Windows game ran on Steam Deck
+  and Linux through Proton
+  ([GamingOnLinux](https://www.gamingonlinux.com/2024/12/path-of-exile-2-now-in-early-access-and-it-works-on-steam-deck-linux/)).
+- March 2025: players on Linux and Steam Deck were shown a warning about
+  cheating software. Hotfix 0.1.1f followed with the note "Fixed Steam Deck and
+  other Wine-based clients being incorrectly warned for modifying the client"
+  ([GamingOnLinux](https://www.gamingonlinux.com/2025/03/path-of-exile-2-gets-a-fix-for-linux-steam-deck-being-detected-as-cheating)).
+- May 2026: the game's director said the team had added interface scaling so
+  that the game could have defaults for the Steam Deck
+  ([GamingOnLinux](https://gamingonlinux.com/2026/05/path-of-exile-2-should-hopefully-be-steam-deck-verified-with-the-next-major-update)).
+
+None of this covers an iPad running the Mac client.
