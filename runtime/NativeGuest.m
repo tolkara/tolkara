@@ -541,7 +541,13 @@ static id guest_info_value(NSBundle *receiver, SEL selector, NSString *key) {
         log_once("[native] the application read %s from the host app's bundle; answered from its own\n",key.UTF8String?:"(null)");
         return original_info_value(guest_bundle,selector,key);
     }
-    return original_info_value(receiver,selector,key);
+    id value=original_info_value(receiver,selector,key);
+    if (trace_guest && inside(__builtin_return_address(0),1)) {
+        static _Atomic unsigned reports;
+        if (atomic_fetch_add(&reports,1)<20) LOG("[native] Info.plist %s asked of %s bundle -> %s\n",key?key.UTF8String:"(nil key)",
+            receiver==guest_bundle?"its own":"another",value?[[value description] UTF8String]:"(nothing)");
+    }
+    return value;
 }
 static NSDictionary *(*original_info_dictionary)(id,SEL);
 static NSDictionary *guest_info_dictionary(NSBundle *receiver, SEL selector) {
@@ -549,6 +555,10 @@ static NSDictionary *guest_info_dictionary(NSBundle *receiver, SEL selector) {
         inside(__builtin_return_address(0),1)) {
         log_once("[native] the application read the host app's Info dictionary; answered from its own\n");
         return original_info_dictionary(guest_bundle,selector);
+    }
+    if (trace_guest && inside(__builtin_return_address(0),1)) {
+        static _Atomic unsigned reports;
+        if (atomic_fetch_add(&reports,1)<10) LOG("[native] Info dictionary asked of %s bundle\n",receiver==guest_bundle?"its own":"another");
     }
     return original_info_dictionary(receiver,selector);
 }
