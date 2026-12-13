@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 REQUIRED = ('id', 'name', 'workingDirectory', 'executable')
-OPTIONAL = ('notes', 'tested', 'caseAliases', 'runtime', 'arguments', 'environment', 'libraries', 'codePool', 'processes', 'setup', 'steamCloud', 'download')
+OPTIONAL = ('notes', 'tested', 'caseAliases', 'homeLinks', 'runtime', 'arguments', 'environment', 'libraries', 'codePool', 'processes', 'setup', 'steamCloud', 'download')
 ENVIRONMENT_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 INSTALLER = re.compile(r'[A-Za-z0-9_-]+\.py')
 # setup is read by the Tolkara Management app on the Mac (management/), never by
@@ -42,6 +42,17 @@ def check_case_aliases(aliases):
         leaf = alias.rsplit('/', 1)[-1]
         if not relative(target) or '/' in target or target == leaf or target.lower() != leaf.lower():
             raise ValueError(f'caseAliases: {alias!r} -> {target!r} must name {leaf!r} in another case')
+
+
+def check_home_links(links):
+    """homeLinks: {folder: documents folder}. A macOS application keeps files under its home
+    directory's Library; the launcher makes each such folder a link to a folder inside
+    Documents, so that the files are the user's to see, copy and back up."""
+    if not isinstance(links, dict) or len(links) > 16: raise ValueError('homeLinks must be an object of at most 16 folders')
+    for link, folder in links.items():
+        if not relative(link) or link.split('/')[0] != 'Library' or '/' not in link:
+            raise ValueError(f'homeLinks: {link!r} must be a folder under Library')
+        if not relative(folder): raise ValueError(f'homeLinks: {link!r} -> {folder!r} must stay inside Documents')
 
 
 def check_command_line(profile):
@@ -232,6 +243,7 @@ def check(path):
     for key in ('workingDirectory', 'executable', 'runtime'):
         if key in profile and not relative(profile[key]): raise ValueError(f'{key} must stay inside Documents')
     if 'caseAliases' in profile: check_case_aliases(profile['caseAliases'])
+    if 'homeLinks' in profile: check_home_links(profile['homeLinks'])
     if 'libraries' in profile:
         # A runtime's libraries it opens by path: placed with it, inside its folder.
         libraries = profile['libraries']

@@ -223,6 +223,21 @@ extern int NSApplicationMain(int argc, const char *argv[]);
 - (void)close;
 @end
 
+// Views backed by a UIKit view (Controls.m) follow their place in the window.
+@interface NSView (AKGeometry)
+- (void)ak_geometryChanged;
+- (NSPoint)ak_originInWindow;
+- (BOOL)ak_effectivelyHidden;
+- (BOOL)ak_inWindow;
+@property (nonatomic) CGFloat alphaValue;
+@property (nonatomic, readonly, getter=isFlipped) BOOL flipped;
+@end
+@interface NSWindow (AKHost)
+// The UIKit view the window's content is shown in; nil until the window is first shown.
+- (UIView *)ak_hostView;
+- (void)center;
+@end
+
 // Storyboards.m: a window's content view controller and its window controller.
 @interface NSWindow (AKContentViewController)
 @property (nonatomic, strong) NSViewController *contentViewController;

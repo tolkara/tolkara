@@ -8,6 +8,7 @@
 // nib (the class and size of one view). Other scene kinds, segues, subviews
 // and bindings are not instantiated; a scene that needs them is reported.
 #import "AppKit.h"
+#import "Controls.h"
 #import "NibArchive.h"
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -156,6 +157,53 @@ static NSSize AKNibSize(NSString *text) {
 @property (copy) NSString *ak_directory;
 @end
 
+// One view of a nib with what it holds: its class, frame, resizing and
+// hidden flags, what its cell says for a control, and its subviews.
+static NSView *AKBuildNibView(AKNibReader *nib, NSUInteger index, NSMutableDictionary<NSNumber *, id> *made) {
+    NSString *name = [nib instanceClassAt:index];
+    Class cls = AKNibClass(name);
+    if (!cls || ![cls isSubclassOfClass:NSView.class]) {
+        if (![name isEqual:@"NSView"]) AKLog(@"storyboard view class %@ unavailable; a plain view is used", name);
+        cls = NSView.class;
+    }
+    NSString *frameText = [nib string:@"NSFrame" at:index];
+    NSRect frame = frameText.length ? CGRectFromString(frameText) : (NSRect){CGPointZero, AKNibSize([nib string:@"NSFrameSize" at:index])};
+    NSView *view = [[cls alloc] initWithFrame:frame];
+    made[@(index)] = view;
+    long long flags = [nib number:@"NSvFlags" at:index].longLongValue;
+    view.autoresizingMask = (NSUInteger)(flags & 0x3f);
+    if (flags & 0x80000000LL) view.hidden = YES;
+    NSUInteger cell = [nib reference:@"NSCell" at:index];
+    NSString *contents = cell == NSNotFound ? nil : [nib string:@"NSContents" at:cell];
+    NSNumber *enabled = [nib number:@"NSEnabled" at:index];
+    if ([view isKindOfClass:NSTextField.class]) {
+        // NSCell's flags: 0x10000000 is "editable".
+        ((NSTextField *)view).editable = ([nib number:@"NSCellFlags" at:cell].longLongValue & 0x10000000LL) != 0;
+        if (contents) ((NSTextField *)view).stringValue = contents;
+    } else if ([view isKindOfClass:NSButton.class]) {
+        if (contents) ((NSButton *)view).title = contents;
+    } else if ([view isKindOfClass:NSProgressIndicator.class]) {
+        NSProgressIndicator *progress = (NSProgressIndicator *)view;
+        NSNumber *maximum = [nib number:@"NSMaxValue" at:index], *minimum = [nib number:@"NSMinValue" at:index];
+        if (maximum) progress.maxValue = maximum.doubleValue;
+        if (minimum) progress.minValue = minimum.doubleValue;
+        progress.doubleValue = [nib number:@"NSProgressIndicatorDoubleValue" at:index].doubleValue;
+        progress.indeterminate = ([nib number:@"NSpiFlags" at:index].longLongValue & 2) != 0;
+    }
+    if ([view isKindOfClass:NSControl.class] && enabled && !enabled.boolValue) ((NSControl *)view).enabled = NO;
+    if ([view isKindOfClass:NSScrollView.class]) {
+        // A scroll view is shown by its document view alone.
+        NSUInteger clip = [nib reference:@"NSContentView" at:index];
+        NSUInteger document = clip == NSNotFound ? NSNotFound : [nib reference:@"NSDocView" at:clip];
+        if (document != NSNotFound) ((NSScrollView *)view).documentView = AKBuildNibView(nib, document, made);
+        return view;
+    }
+    NSUInteger subviews = [nib reference:@"NSSubviews" at:index];
+    for (NSNumber *child in subviews == NSNotFound ? @[] : [nib items:subviews])
+        [view addSubview:AKBuildNibView(nib, child.unsignedIntegerValue, made)];
+    return view;
+}
+
 @implementation NSViewController { NSView *_view; NSString *_viewNib; BOOL _appeared; }
 - (instancetype)init { return [self initWithNibName:nil bundle:nil]; }
 - (instancetype)initWithNibName:(NSString *)name bundle:(NSBundle *)bundle {
@@ -178,26 +226,41 @@ static NSSize AKNibSize(NSString *text) {
     NSResponder *after = view.nextResponder == self ? self.nextResponder : view.nextResponder;
     view.nextResponder = self; self.nextResponder = after;
 }
-// The view the controller's nib describes: one view of the class and size
-// recorded there. Without a nib, or for one this does not read, a plain view.
+// The view the controller's nib describes, with its subviews and the
+// controller's outlets to them. Without a nib, or for one this does not read,
+// a plain view.
 - (void)loadView {
     NSView *view = nil;
     AKNibReader *nib = _viewNib ? [AKNibReader readerWithFile:_viewNib] : nil;
     if (nib) {
         NSUInteger data = [nib firstOfClass:@"NSIBObjectData"], target = NSNotFound;
         NSUInteger connections = data == NSNotFound ? NSNotFound : [nib reference:@"NSConnections" at:data];
-        for (NSNumber *connection in connections == NSNotFound ? @[] : [nib items:connections])
+        NSArray<NSNumber *> *list = connections == NSNotFound ? @[] : [nib items:connections];
+        for (NSNumber *connection in list)
             if ([[nib string:@"NSLabel" at:connection.unsignedIntegerValue] isEqual:@"view"])
                 target = [nib reference:@"NSDestination" at:connection.unsignedIntegerValue];
         if (target != NSNotFound) {
-            NSString *name = [nib instanceClassAt:target];
-            Class cls = AKNibClass(name);
-            if (!cls) { AKLog(@"storyboard view class %@ unavailable; a plain view is used", name); cls = NSView.class; }
-            NSSize size = AKNibSize([nib string:@"NSFrameSize" at:target]);
-            view = [[cls alloc] initWithFrame:(NSRect){CGPointZero, size}];
-            if ([nib items:[nib reference:@"NSSubviews" at:target]].count)
-                AKLog(@"storyboard view %@: its subviews are not instantiated", name);
-            AKLog(@"storyboard view %@ %.0fx%.0f for %@", name, size.width, size.height, NSStringFromClass(self.class));
+            NSMutableDictionary<NSNumber *, id> *made = [NSMutableDictionary new];
+            view = AKBuildNibView(nib, target, made);
+            if (view.subviews.count) AKSetDesignSize(view, view.frame.size);
+            // The file's owner is the nib's root object or a placeholder for it: both mean this controller.
+            for (NSNumber *connection in list) {
+                NSUInteger index = connection.unsignedIntegerValue;
+                NSString *label = [nib string:@"NSLabel" at:index];
+                NSUInteger source = [nib reference:@"NSSource" at:index], destination = [nib reference:@"NSDestination" at:index];
+                if (!label.length || [label isEqual:@"view"] || source == NSNotFound || destination == NSNotFound) continue;
+                BOOL ownerSource = !made[@(source)], ownerDestination = !made[@(destination)];
+                if ([[nib classAt:index] isEqual:@"NSNibOutletConnector"] && ownerSource && made[@(destination)]) {
+                    SEL setter = NSSelectorFromString([NSString stringWithFormat:@"set%@%@:", [label substringToIndex:1].uppercaseString, [label substringFromIndex:1]]);
+                    if ([self respondsToSelector:setter]) ((void (*)(id, SEL, id))objc_msgSend)(self, setter, made[@(destination)]);
+                    else @try { [self setValue:made[@(destination)] forKey:label]; } @catch (NSException *exception) { AKLog(@"storyboard outlet %@ not set: %@", label, exception.reason); }
+                } else if ([[nib classAt:index] isEqual:@"NSNibControlConnector"] && [made[@(source)] isKindOfClass:NSControl.class]) {
+                    NSControl *control = made[@(source)];
+                    control.target = ownerDestination ? self : made[@(destination)]; control.action = NSSelectorFromString(label);
+                }
+            }
+            AKLog(@"storyboard view %@ %.0fx%.0f for %@: %lu views", NSStringFromClass(view.class), view.frame.size.width,
+                  view.frame.size.height, NSStringFromClass(self.class), (unsigned long)made.count);
         }
     }
     self.view = view ?: [[NSView alloc] initWithFrame:CGRectZero];

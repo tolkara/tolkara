@@ -83,7 +83,7 @@ struct ProfileError: LocalizedError {
 
 enum ProfileParser {
     static let required = ["id", "name", "workingDirectory", "executable"]
-    static let optional = ["notes", "tested", "caseAliases", "runtime", "arguments", "environment", "libraries", "codePool", "processes", "setup", "steamCloud", "download"]
+    static let optional = ["notes", "tested", "caseAliases", "homeLinks", "runtime", "arguments", "environment", "libraries", "codePool", "processes", "setup", "steamCloud", "download"]
 
     static func relative(_ value: Any?) -> Bool {
         guard let value = value as? String, !value.isEmpty, !value.hasPrefix("/") else { return false }

@@ -1,23 +1,32 @@
 #!/usr/bin/env python3
-"""Copy your own installed Path of Exile 2 (Steam, macOS) into the Tolkara app's Documents.
+"""Copy your own Path of Exile 2 application (macOS) into the Tolkara app's Documents.
 
-The application bundle, including the libraries it ships in Contents/Frameworks,
-and the game data are copied unchanged. Settings and sign-in are not copied.
-devicectl skips unchanged files on subsequent runs.
+Only the application bundle is copied, unchanged, with the libraries it ships
+in Contents/Frameworks. On the iPad the game runs as its standalone client:
+it downloads its own data (about 150 GB) into Documents/Path of Exile 2 on
+its first start and keeps itself patched. Settings and sign-in are not copied.
+
+The bundle comes from Steam (PathOfExileClient.app in the game's folder) or
+from the standalone client's own install; both hold the same executable. On
+the iPad it is named "Path of Exile 2.app", the name and place the game gives
+its own install, so that it takes itself for installed and current.
 """
 import argparse
 import hashlib
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 import localenv
 BUNDLE_ID=localenv.bundle_id()
 FOLDER='Path of Exile 2'
-APP=Path('PathOfExileClient.app')
-EXECUTABLE=APP/'Contents/MacOS/Path of Exile 2'
-STEAM=Path.home()/'Library/Application Support/Steam/steamapps/common'/FOLDER
+APP='Path of Exile 2.app'
+EXECUTABLE=Path('Contents/MacOS/Path of Exile 2')
+SOURCES=[Path.home()/'Library/Application Support/Steam/steamapps/common'/FOLDER/'PathOfExileClient.app',
+         Path.home()/'Library/Application Support'/FOLDER/APP,
+         Path('/Applications')/APP]
 
 
 def sha256(path):
@@ -27,40 +36,35 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def code(source):
+def code(bundle):
     """The executable and every library the bundle ships: original code, verified around the copy."""
-    return [EXECUTABLE,*sorted(path.relative_to(source) for path in (source/APP/'Contents/Frameworks').glob('*.dylib'))]
+    return [EXECUTABLE,*sorted(path.relative_to(bundle) for path in (bundle/'Contents/Frameworks').glob('*.dylib'))]
 
 
 def main():
-    parser=argparse.ArgumentParser(description=__doc__)
+    parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--device',default=localenv.load().get('DEVICE'),help='iPad UDID (default: DEVICE in local.env)')
-    parser.add_argument('--source',type=Path,default=STEAM)
-    parser.add_argument('--skip-data',action='store_true',help='copy only the application bundle')
+    parser.add_argument('--source',type=Path,help='the application bundle (default: Steam\'s, then the standalone client\'s)')
     args=parser.parse_args()
     if not args.device: parser.error('set DEVICE in local.env or pass --device')
     os.chdir(localenv.ROOT)
     os.environ.setdefault('DEVELOPER_DIR','/Applications/Xcode.app/Contents/Developer')
-    source=args.source.resolve()
-    if not (source/EXECUTABLE).is_file(): parser.error(f'original executable not found under {source}')
-    if not args.skip_data and not (source/'Bundles2').is_dir(): parser.error('game data (Bundles2) not found')
+    source=args.source.resolve() if args.source else next((path for path in SOURCES if (path/EXECUTABLE).is_file()),None)
+    if not source or not (source/EXECUTABLE).is_file(): parser.error('the Path of Exile 2 application was not found; pass --source')
     before={path:sha256(source/path) for path in code(source)}
-    def transfer(path,destination):
-        subprocess.run(['xcrun','devicectl','device','copy','to','--device',args.device,
-            '--domain-type','appDataContainer','--domain-identifier',BUNDLE_ID,
-            '--source',str(path),'--destination',destination],check=True)
-    transfer(source/APP,f'Documents/{FOLDER}/{APP}')
-    # Everything beside the bundle is the game's data: small files first, then
-    # the folders, smallest first, so a first start can be tried early.
-    others=sorted((item for item in source.iterdir() if item.name!=APP.name and not item.name.startswith('.')),
-        key=lambda item:(item.is_dir(),item.name in ('Bundles2','FMOD'),item.name))
-    for item in others:
-        # devicectl refuses an empty folder; the game's two (D3D12, Streamline) are for Windows.
-        if item.is_dir() and (args.skip_data or not any(item.iterdir())): continue
-        transfer(item,f'Documents/{FOLDER}/{item.name}')
+    # Staged under the name it has on the iPad. Steam's bundle carries one stray
+    # file beside its signature that the standalone client's does not.
+    stage=Path('build/game-data')/FOLDER/APP
+    if stage.exists(): shutil.rmtree(stage)
+    stage.parent.mkdir(parents=True,exist_ok=True)
+    shutil.copytree(source,stage,symlinks=True)
+    if {path:sha256(stage/path) for path in code(stage)}!=before: raise RuntimeError('the staged copy differs from the original')
+    subprocess.run(['xcrun','devicectl','device','copy','to','--device',args.device,
+        '--domain-type','appDataContainer','--domain-identifier',BUNDLE_ID,
+        '--source',str(stage),'--destination',f'Documents/{FOLDER}/{APP}'],check=True)
     if {path:sha256(source/path) for path in code(source)}!=before:
         raise RuntimeError('original code changed while copying (was the game updated?); run again')
     for path,digest in before.items(): print(f'{path}: SHA-256 {digest}')
-    print('Copied the application bundle'+(' and game data' if not args.skip_data else '')+' into the iPad app container.')
+    print('Copied the application bundle into the iPad app container.')
 
 if __name__=='__main__': main()

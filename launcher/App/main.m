@@ -870,6 +870,9 @@ static void TKScheduleSnapshots(NSArray<NSString *> *arguments, FILE *log) {
     // A profile's caseAliases: folders the application names in another case
     // than its installer wrote them, which only macOS's file system ignores.
     for (NSString *line in [self.library linkCaseAliasesForApp:app]) fprintf(log,"[host] %s\n",line.UTF8String);
+    // A profile's homeLinks: folders of its home directory's Library the
+    // application keeps its files in, kept in Documents instead.
+    for (NSString *line in [self.library linkHomeFoldersForApp:app home:NSHomeDirectory()]) fprintf(log,"[host] %s\n",line.UTF8String);
     // A profile's command line for a compatibility runtime (data from the
     // profile; nothing here changes the application). `${Documents}` in a
     // variable's value stands for the absolute Documents folder.

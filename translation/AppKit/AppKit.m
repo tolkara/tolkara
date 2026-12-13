@@ -167,7 +167,7 @@ static NSPoint mouseScreenLocation;
     }
     [_layer addSublayer:view.layer];
 }
-- (void)setHidden:(BOOL)hidden { _hidden=hidden; _layer.hidden=hidden; }
+- (void)setHidden:(BOOL)hidden { _hidden=hidden; _layer.hidden=hidden; [self ak_geometryChanged]; }
 - (void)setFrame:(NSRect)f {
     NSSize oldSize=_bounds.size;
     _frame = f; _bounds.size = f.size;
@@ -175,7 +175,23 @@ static NSPoint mouseScreenLocation;
     _layer.frame = f;
     [CATransaction commit];
     if(_autoresizesSubviews && !CGSizeEqualToSize(oldSize,f.size)) [self resizeSubviewsWithOldSize:oldSize];
+    [self ak_geometryChanged];
 }
+// This view or one above it moved, was resized, hidden, shown or changed
+// windows: views backed by a UIKit view (Controls.m) place it again.
+- (void)ak_geometryChanged { for (NSView *child in _subviews) [child ak_geometryChanged]; }
+- (BOOL)ak_effectivelyHidden { for (NSView *v = self; v; v = v->_superview) if (v->_hidden) return YES; return NO; }
+// Whether the view is in its window's content view tree.
+- (BOOL)ak_inWindow {
+    if (!_window) return NO;
+    NSView *top = self; while (top->_superview) top = top->_superview;
+    return top == _window.contentView;
+}
+- (CGFloat)alphaValue { return _layer ? _layer.opacity : 1; }
+- (void)setAlphaValue:(CGFloat)alpha { if (!_layer) self.wantsLayer = YES; _layer.opacity = (float)alpha; [self ak_geometryChanged]; }
+- (BOOL)isFlipped { return NO; }
+- (void)setNextKeyView:(NSView *)view { (void)view; }
+- (void)setTranslatesAutoresizingMaskIntoConstraints:(BOOL)flag { (void)flag; }
 - (void)resizeSubviewsWithOldSize:(NSSize)oldSize {
     for(NSView *view in self.subviews) {
         CGRect frame=view.frame;
@@ -216,15 +232,18 @@ static NSPoint mouseScreenLocation;
     if (!v.layer) v.wantsLayer = YES;
     if(next) [_layer insertSublayer:v.layer below:next.layer];
     else [_layer addSublayer:v.layer];
+    [v ak_geometryChanged];
 }
 - (void)removeFromSuperview {
     [_layer removeFromSuperlayer];
     if (_superview) [_superview->_subviews removeObject:self]; _superview = nil;
+    [self ak_geometryChanged];
 }
 - (void)setWindow:(NSWindow *)w {
     _window = w;
     for (NSView *v in _subviews) v.window = w;
     [self viewDidMoveToWindow];
+    [self ak_geometryChanged];
 }
 - (void)viewDidMoveToWindow {}
 - (NSArray<NSTrackingArea *> *)trackingAreas { return [_trackingAreas copy]; }
@@ -1165,10 +1184,15 @@ static void logLayer(CALayer *layer,unsigned depth) {
 }
 - (void)setContentView:(NSView *)v {
     [_contentView.layer removeFromSuperlayer];
+    NSView *old = _contentView;
     _contentView = v; v.window = self; v.nextResponder = self;
+    if (old != v) { old.window = nil; }
     if (!v.layer) v.wantsLayer = YES;
     if (_host) [self ak_attach];
+    [v ak_geometryChanged];
 }
+- (UIView *)ak_hostView { return _host; }
+- (void)center {}
 // The content view was given a layer after it had none.
 - (void)ak_contentLayerChanged { if (_host && _contentView.layer && !_contentView.layer.superlayer) [self ak_attach]; }
 - (void)ak_attach {
@@ -1220,7 +1244,7 @@ static void logLayer(CALayer *layer,unsigned depth) {
         [vc loadViewIfNeeded];
         _host = vc.host; _host.nsWindow = self;
         [self ak_applyWindowAppearance];
-        if (_contentView) [self ak_attach];
+        if (_contentView) { [self ak_attach]; [_contentView ak_geometryChanged]; }
         if(AKWindowInputDiagnostics()) {
             __weak NSWindow *weakWindow=self;
             __block unsigned ticks=0;
