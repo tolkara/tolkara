@@ -27,3 +27,19 @@ OSStatus SecCodeCopySelf(uint32_t flags, CFTypeRef *self) {
     AKLogC("[Security] SecCodeCopySelf: the application's bundle signature, status %d", (int)status);
     return status;
 }
+
+// The application's own entitlements. SecTaskCopyValueForEntitlement on the
+// running task answers for the host app, an iOS app with entitlements of its
+// own; an application asking whether it is sandboxed (Path of Exile 2 asks for
+// com.apple.security.app-sandbox) would be told about Tolkara. The answer is
+// the application's: it is not started with its own entitlements here, so it
+// has none, as a Mac application distributed outside the App Store has no
+// sandbox entitlement.
+CFTypeRef SecTaskCopyValueForEntitlement(CFTypeRef task, CFStringRef entitlement, CFErrorRef *error) {
+    (void)task;
+    if (error) *error = NULL;
+    char name[128] = "";
+    if (entitlement) CFStringGetCString(entitlement, name, sizeof name, kCFStringEncodingUTF8);
+    AKLogC("[Security] SecTaskCopyValueForEntitlement %s: the application has no entitlements here", name);
+    return NULL;
+}
