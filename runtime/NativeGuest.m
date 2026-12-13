@@ -1651,6 +1651,12 @@ static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *n
         if(!result && oldp && oldlenp && *oldlenp==sizeof value) memcpy(&value,oldp,sizeof value);
         log_once("[native] [t%u] sysctl(%s) -> %d errno=%d value=%d\n",trace_tid(),cpu,result,result?saved:0,value);
     }
+    else if(trace_guest) {
+        // Any other numbered query, by its numbers: which ones an application makes and whether they are answered.
+        char mib[96]=""; size_t used=0;
+        for(u_int i=0;i<count && used<sizeof mib-12;i++) used+=(size_t)snprintf(mib+used,sizeof mib-used,"%s%d",i?".":"",name[i]);
+        log_once("[native] [t%u] sysctl(mib %s) -> %d errno=%d size=%zu\n",trace_tid(),mib,result,result?saved:0,oldlenp?*oldlenp:0);
+    }
     errno=saved;return result;
 }
 static long guest_sysconf(int name) {
@@ -2626,6 +2632,14 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
                 startup_count(i+1);
             }
             if (trace_guest) trace_segment_digests();
+            if (trace_guest) {
+                // What the application's own bundle says of its version, by both routes it can ask.
+                NSString *byFoundation=[guest_bundle objectForInfoDictionaryKey:(__bridge NSString *)kCFBundleVersionKey];
+                CFTypeRef byCore=guest_cf_bundle?CFBundleGetValueForInfoDictionaryKey(guest_cf_bundle,kCFBundleVersionKey):NULL;
+                LOG("[native] bundle version: NSBundle=%s CFBundle=%s number=%u host=%s\n",byFoundation.description.UTF8String?:"(none)",
+                    byCore?[(__bridge id)byCore description].UTF8String:"(none)",guest_cf_bundle?(unsigned)CFBundleGetVersionNumber(guest_cf_bundle):0,
+                    [[NSBundle.mainBundle objectForInfoDictionaryKey:(__bridge NSString *)kCFBundleVersionKey] description].UTF8String?:"(none)");
+            }
             LOG("[native] all %llu initializers returned; entering original main=%p\n",(unsigned long long)guest.image.initializer_count,(void *)(guest.image.entry+guest.slide));
             if([NSProcessInfo.processInfo.arguments containsObject:@"--sample-native"]) schedule_native_sample(mach_thread_self(),1);
             startup_begin("the app is running its own startup",0);
