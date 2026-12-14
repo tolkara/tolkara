@@ -23,7 +23,11 @@
     "lib/wine/aarch64-unix/msv1_0.so",
     "lib/wine/aarch64-unix/netapi32.so",
     "lib/wine/aarch64-unix/dnsapi.so",
-    "lib/libfreetype.6.dylib"
+    "lib/libfreetype.6.dylib",
+    "lib/wine/aarch64-unix/nsiproxy.so",
+    "lib/wine/aarch64-unix/mountmgr.so",
+    "lib/wine/aarch64-unix/dwrite.so",
+    "lib/libgnutls.30.dylib"
   ],
   "codePool": 496,
   "environment": {
