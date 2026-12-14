@@ -3,6 +3,7 @@
 // NSView of the AppKit adapter, with the same properties and delegate calls.
 // It registers as AKMTKView (iOS's class keeps the name) and the linker
 // aliases the AppKit name to it; the rest of MetalKit is re-exported as it is.
+#import <UIKit/UIKit.h>
 #import "../AppKit/AppKit.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -108,7 +109,17 @@ __attribute__((objc_runtime_name("AKMTKView"))) @interface MTKView : NSView
         [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
     } else if (!wanted && _link) { [_link invalidate]; _link = nil; }
 }
-- (void)ak_tick:(CADisplayLink *)link { (void)link; [self draw]; }
+// No frame while the app is not in front. A frame begun then cannot present:
+// the application waits inside its frame callback, on the main thread, for a
+// drawable the system will not give, and the system ends an app whose main
+// thread is stuck when it returns (seen with Path of Exile 2 after 40 seconds
+// on the home screen). A Mac application whose window is hidden is simply not
+// asked to draw.
+- (void)ak_tick:(CADisplayLink *)link {
+    (void)link;
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
+    [self draw];
+}
 - (BOOL)wantsUpdateLayer { return _enableSetNeedsDisplay; }
 - (void)updateLayer { [self draw]; }
 - (id<CAMetalDrawable>)currentDrawable {
