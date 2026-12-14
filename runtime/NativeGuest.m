@@ -1289,6 +1289,8 @@ static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t
     heap_busy=false;
     (void)arg3;
 }
+static void log_memory_kinds(void);
+static void log_heap_owners(void);
 static void heap_owners_install(void) {
     const char *wanted=getenv("TOLKARA_HEAP_OWNERS");
     if (!wanted || strcmp(wanted,"1") || heap_samples) return;
@@ -1297,6 +1299,13 @@ static void heap_owners_install(void) {
     heap_image_names[0]="others";
     malloc_logger=heap_logger;
     LOG("[native] heap owners: following one malloc block in sixteen from here on\n");
+    // Every fifteen seconds as well as at the memory lines, which only a
+    // device with a limit below its memory writes.
+    static dispatch_source_t timer;
+    timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_global_queue(QOS_CLASS_UTILITY,0));
+    dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),15*NSEC_PER_SEC,NSEC_PER_SEC);
+    dispatch_source_set_event_handler(timer,^{ log_memory_kinds(); log_heap_owners(); });
+    dispatch_resume(timer);
 }
 static void log_heap_owners(void) {
     if (!heap_samples) return;
