@@ -1246,7 +1246,7 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
         // The allocator's own callers say nothing about the owner.
         if (!direct && (!strcmp(leaf,"libsystem_malloc.dylib") || !strcmp(leaf,"libc++abi.dylib") || !strcmp(leaf,"libc++.1.dylib") ||
                         !strcmp(leaf,"libsystem_c.dylib") || !strcmp(leaf,"libobjc.A.dylib") || !strcmp(leaf,"libsystem_blocks.dylib"))) continue;
-        bool ours=strstr(info.dli_fname,"/Tolkara.app/")!=NULL;
+        bool ours=strstr(info.dli_fname,".app/")!=NULL;   // the host app, whatever its name; the system's images are not in one
         // Tolkara's own code is named by function: which of its doors the block came through.
         if (!direct) {
             const char *name=ours && info.dli_sname ? info.dli_sname : info.dli_fname;
