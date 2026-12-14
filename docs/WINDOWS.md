@@ -723,3 +723,25 @@ the user extended the memory-emulation exception to this case (`AGENTS.md`).
 `testguest/windows/shared_data_probe.c` covers it: with the variable set its
 direct read returns `TickCount.LowPart`, without it the read still faults.
 Each such read costs one signal.
+
+## Path of Exile 2's own Vulkan renderer (2026-12-14, not working yet)
+
+Through Direct3D 11 and DXVK the game runs at about 29 fps in its first town
+on an iPad Pro M5, with stalls of up to 1.6 s while pipelines appear (about
+2,700 draw calls, 173 render passes and 386 compute dispatches a frame, all
+through an x86 DXVK under FEX). Its Vulkan renderer would skip DXVK. Two
+opt-ins in `tools/wine-patches/vulkan-metal-allowances.patch` get it past
+device creation on MoltenVK:
+
+- `WINEVULKANNOGEOMETRYSHADER=1`: the game enables `geometryShader` without
+  checking for it; the request is dropped from `vkCreateDevice`.
+- `WINEVULKANDEVICETYPE=discrete`: MoltenVK reports an integrated GPU and
+  allows depth images only memory type 0 (device-local); the game then fails
+  with "Failed to allocate texture [Depth]" (`VK_ERROR_FEATURE_NOT_PRESENT`
+  from its allocator). Reported as discrete, it allocates.
+
+It then dies in MoltenVK 1.4.2 itself: `__stack_chk_fail` in
+`populateResourceUsage` under `vkCreateGraphicsPipelines` for its first
+pipeline, a write past a fixed-size table. That needs MoltenVK built from
+source. Neither variable is in the profile.
+
