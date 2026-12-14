@@ -1235,6 +1235,20 @@ static uint64_t guest_memory_size(uint64_t physical) {
             dispatch_resume(watch);
         }
     });
+    // TOLKARA_GUEST_MEMORY_MB (a profile or one launch): the memory the
+    // application is told, below its allowance, for one whose own use on top
+    // of what it counts would pass the limit.
+    static uint64_t told; static dispatch_once_t told_once;
+    dispatch_once(&told_once, ^{
+        const char *text=getenv("TOLKARA_GUEST_MEMORY_MB");
+        uint64_t megabytes=text ? strtoull(text,NULL,10) : 0;
+        uint64_t most=allowance && allowance<physical ? allowance : physical;
+        if (megabytes>=1024 && (megabytes<<20)<most) {
+            told=megabytes<<20;
+            LOG("[native] memory: the application is told %llu MB (TOLKARA_GUEST_MEMORY_MB)\n",(unsigned long long)megabytes);
+        }
+    });
+    if (told) return told;
     return allowance && allowance<physical ? allowance : physical;
 }
 // "Where is this process's executable?" has several doors on a Mac. Each one
