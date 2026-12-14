@@ -13,7 +13,7 @@ typedef uint32_t CGDirectDisplayID;
 // The guest's display: the game area when the on-screen controls take side columns.
 static CGRect displayBounds(void) {
     double width, height;
-    return AKScreenGameSize(&width, &height) ? CGRectMake(0, 0, width, height) : UIScreen.mainScreen.bounds;
+    return AKScreenGameSize(&width, &height) ? CGRectMake(0, 0, width, height) : AKScreenBoundsBeforeWindow(UIScreen.mainScreen.bounds);
 }
 typedef CFDictionaryRef CGDisplayModeRef;
 typedef void (*DisplayCallback)(CGDirectDisplayID, uint32_t, void *);

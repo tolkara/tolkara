@@ -92,6 +92,9 @@ double AKBackingScale(double scale, double nativeScale) {
     double whole = round(scale);
     return whole >= 1 ? whole : 1;
 }
+static CGRect (*boundsBeforeWindow)(void);
+void AKScreenSetBoundsBeforeWindow(CGRect (*source)(void)) { boundsBeforeWindow = source; }
+CGRect AKScreenBoundsBeforeWindow(CGRect fallback) { return boundsBeforeWindow ? boundsBeforeWindow() : fallback; }
 void AKScreenSetGameSize(double width, double height) {
     os_unfair_lock_lock(&screenLock);
     screenWidth = width; screenHeight = height;

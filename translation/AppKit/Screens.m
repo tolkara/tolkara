@@ -6,7 +6,7 @@
 // side columns, where they take them.
 - (NSRect)frame {
     double width, height;
-    return AKScreenGameSize(&width, &height) ? CGRectMake(0, 0, width, height) : UIScreen.mainScreen.bounds;
+    return AKScreenGameSize(&width, &height) ? CGRectMake(0, 0, width, height) : AKScreenBoundsBeforeWindow(UIScreen.mainScreen.bounds);
 }
 - (NSRect)auxiliaryTopLeftArea { return CGRectZero; }
 - (NSRect)auxiliaryTopRightArea { return CGRectZero; }
