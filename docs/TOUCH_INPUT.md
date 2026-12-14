@@ -116,6 +116,21 @@ a game with nothing to drag with the right button.
 Where the left column is too short for nine buttons (the iPhone Duo's strip)
 they stand closer together, no smaller than 30 points.
 
+**Run lock.** A game whose profile sets `TOLKARA_TOUCH_RUN_LOCK=1` (both
+World of Warcraft profiles) gets a running figure on the right side, in the
+row that side leaves free: above Escape with one column a side, above **1**
+with two. It takes no other button's place; where there is no free row (the
+iPhone Duo's strip) and in gamepad mode it is not shown. It holds W, the
+stick's forward, until it is tapped again, and is cyan while on. A character
+runs on its own while one hand turns the camera (camera mode turns a World of
+Warcraft character with it), clicks with the pointer, opens menus or presses
+the other buttons. The stick still works: its forward adds nothing and lifting
+it keeps the run going, its sideways keys pass through (World of Warcraft
+turns with A and D), and pulling it back turns the lock off, as a game's own
+autorun stops. Leaving Tolkara, and a layout without the button (the row),
+turn it off too; opening the iOS keyboard (to chat) keeps it on. The merging
+of the lock and the stick is `AKRunLock` in `translation/AppKit/TouchStick.c`.
+
 **Camera mode.** A game whose profile sets `TOLKARA_TOUCH_MODE=camera` (both
 World of Warcraft profiles) starts in camera mode, made for games played with
 the mouse's right button. Touches on the game act where they land, with no
@@ -208,8 +223,13 @@ number button was holding. A keyboard and mouse work at the same time as before.
 place, and in the column layouts so does every button: those the keyboard
 would cover are hidden while it is open (the keyboard button, in the top row,
 never is) and come back when it closes. A row
-above the keyboard has Escape, Tab, left and right arrows, Return and a button
-to close it. Select a text field in the game first: Tolkara does not detect
+above the keyboard has Escape, Tab, left and right arrows, Paste, Return and a
+button to close it. Paste is iOS's own paste button: it types the clipboard's
+text as if from this keyboard, for a long password from a password manager.
+Because it is the system's control, which only the user can press, iOS asks no
+permission and Tolkara reads the clipboard only at that tap. Line breaks, tabs
+and other control characters are left out, so Paste never presses Return or
+Tab, and it types at most 1,024 characters; nothing pasted is kept or logged. Select a text field in the game first: Tolkara does not detect
 the game's text fields, and it does not read the game's text or selection, so
 the keyboard does not open by itself. While iOS reports a hardware keyboard (a
 Bluetooth keyboard, or the Mac's keyboard while Device Hub mirrors the device),

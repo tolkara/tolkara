@@ -97,6 +97,7 @@
     [NSApplication sharedApplication];
     BOOL gamepadTest = [NSProcessInfo.processInfo.arguments containsObject:@"--gamepad-self-test"];
     if (gamepadTest) setenv("TOLKARA_TOUCH_MODE", "gamepad", 1);
+    else setenv("TOLKARA_TOUCH_RUN_LOCK", "1", 1);
     // The controls are optional; this fixture exists to show them.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:AKTouchControlsDefaultsKey];
     self.guest = [[NSWindow alloc] initWithContentRect:((UIWindowScene *)scene).screen.bounds styleMask:0 backing:2 defer:NO];
@@ -138,8 +139,18 @@
                 assert([open isEqual:columns]);
                 [controls insertText:@"Fixture @ñ🙂"];
                 [controls deleteBackward];
+                // Paste sits between → and Return and types the clipboard's
+                // text without its line break.
+                UIStackView *row = (UIStackView *)controls.inputAccessoryView;
+                assert(row.arrangedSubviews.count == 7);
+                UIView *pasteControl = row.arrangedSubviews[4].subviews.firstObject;
+                assert([pasteControl isKindOfClass:UIPasteControl.class] && ((UIPasteControl *)pasteControl).target == (id)controls);
+                assert([((UIButton *)row.arrangedSubviews[3]).currentTitle isEqual:@"→"] && [((UIButton *)row.arrangedSubviews[5]).currentTitle isEqual:@"↵"]);
+                NSArray<NSItemProvider *> *clipboard = @[[[NSItemProvider alloc] initWithObject:@" Pa$te\r\n"]];
+                assert([controls canPasteItemProviders:clipboard]);
+                [controls pasteItemProviders:clipboard];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                    assert([((AKInputFixtureView *)self.guest.contentView).text isEqual:@"Fixture @ñ"]);
+                    assert([((AKInputFixtureView *)self.guest.contentView).text isEqual:@"Fixture @ñ Pa$te"]);
                     [controls dismissKeyboard];
                     assert(!controls.keyboardVisible && host.isFirstResponder);
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -347,10 +358,59 @@
             assert(!view.keysDown.count);
             assert(view.leftDowns == 1 && view.leftUps == 1 && view.lastClickCount == 1);
             assert(view.rightDowns == 2 && view.rightUps == 2 && view.rightDrags >= 1 && view.scrolls >= 1);
-            NSLog(@"TOUCH_UI_SELF_TEST_PASS: keyboard layout, text delivery, delete and focus restoration; "
-                  "stick keys and drawing, tap, double tap and hold, two-finger tap and scroll; %@ layout, unmoved by the keyboard",
-                  @[@"row", @"one column a side", @"two columns a side"][controls.layout.columns]);
-            exit(EXIT_SUCCESS);
+            [self runLockSelfTest:host controls:controls];
+        });
+    });
+}
+// Run lock: W stays down through a stick gesture and a trackpad tap, and
+// pulling the stick back releases it. Column layouts only: the row has no button.
+- (void)runLockSelfTest:(UIView *)host controls:(AKTouchControls *)controls {
+    AKInputFixtureView *view = (AKInputFixtureView *)self.guest.contentView;
+    UIButton *run = [controls valueForKey:@"_runButton"];
+    NSString *layoutName = @[@"row", @"one column a side", @"two columns a side"][controls.layout.columns];
+    void (^pass)(NSString *) = ^(NSString *runLock) {
+        NSLog(@"TOUCH_UI_SELF_TEST_PASS: keyboard layout, text delivery, delete and focus restoration; "
+              "stick keys and drawing, tap, double tap and hold, two-finger tap and scroll; %@; %@ layout, unmoved by the keyboard",
+              runLock, layoutName);
+        exit(EXIT_SUCCESS);
+    };
+    // Only a profile that asks for the run lock has the button, and it needs a
+    // free row on the right side.
+    if (!run) { assert(!controls.runLocked); pass(@"no run lock without the profile's setting"); return; }
+    if (!controls.vertical || run.hidden) { assert(run.hidden && !controls.runLocked); pass(@"no run lock in this layout"); return; }
+    // Right side, in key 1's column, above it.
+    NSArray<UIButton *> *quick = [controls valueForKey:@"_quickButtons"];
+    assert(!run.hidden && CGRectGetMidX(run.frame) == CGRectGetMidX(quick[0].frame) && CGRectGetMaxY(run.frame) < CGRectGetMinY(quick[0].frame));
+    assert(CGRectGetMidX(run.frame) > host.superview.bounds.size.width / 2);
+    [run sendActionsForControlEvents:UIControlEventTouchUpInside];
+    assert(controls.runLocked && [run.accessibilityValue isEqual:@"On"]);
+    CGSize size = host.bounds.size;
+    CGPoint origin = CGPointMake(size.width * 0.2, size.height * 0.6), right = CGPointMake(size.width * 0.75, size.height * 0.5);
+    unsigned lefts = view.leftDowns;
+    // Steer forward-right and let go; tap the trackpad while running.
+    [controls stickPhase:UITouchPhaseBegan at:origin];
+    [controls stickPhase:UITouchPhaseMoved at:CGPointMake(origin.x + 30, origin.y - 30)];
+    [controls stickPhase:UITouchPhaseEnded at:CGPointMake(origin.x + 30, origin.y - 30)];
+    NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
+    [controls padFingers:1 at:right time:t];
+    [controls padFingers:0 at:CGPointZero time:t + 0.05];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
+        assert(([view.keysDown isEqualToSet:[NSSet setWithObject:@13]]) && controls.runLocked);
+        assert(view.leftDowns == lefts + 1);
+        // Pulling back stops the run: W up, then S down and up.
+        [controls stickPhase:UITouchPhaseBegan at:origin];
+        [controls stickPhase:UITouchPhaseMoved at:CGPointMake(origin.x, origin.y + 40)];
+        assert(!controls.runLocked && [run.accessibilityValue isEqual:@"Off"]);
+        [controls stickPhase:UITouchPhaseEnded at:CGPointMake(origin.x, origin.y + 40)];
+        // Tapping it on and off, and leaving the app, release W too.
+        [run sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [run sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [run sendActionsForControlEvents:UIControlEventTouchUpInside];
+        [NSNotificationCenter.defaultCenter postNotificationName:UIApplicationWillResignActiveNotification object:nil];
+        assert(!controls.runLocked);
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{
+            assert(!view.keysDown.count);
+            pass(@"run lock held through the stick and a click, stopped by pulling back and by leaving");
         });
     });
 }
