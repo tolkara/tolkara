@@ -57,6 +57,8 @@ static BOOL desktopFalse(id self,SEL selector) { (void)self; (void)selector; ret
 static NSUInteger builtInLocation(id self,SEL selector) { (void)self; (void)selector; return 0; }
 // A Mac with Apple silicon reports its GPU as built in, location number 0.
 static NSUInteger builtInNumber(id self,SEL selector) { (void)self; (void)selector; return 0; }
+static uint64_t gpuMemoryTold;
+static uint64_t toldWorkingSet(id self,SEL selector) { (void)self; (void)selector; return gpuMemoryTold; }
 // What this adapter answered before (--native-gpu-identity keeps it for comparison).
 static NSUInteger previousNumber(id self,SEL selector) { (void)self; (void)selector; return 1; }
 typedef id<MTLLibrary> (*LibraryLoader)(id,SEL,dispatch_data_t,NSError *__autoreleasing *) __attribute__((ns_returns_retained));
@@ -215,6 +217,24 @@ static void addDesktopProperties(id<MTLDevice> device) {
             [native addObject:[NSString stringWithFormat:@"%@=%lu",name,(unsigned long)(name.length>8 && [name hasPrefix:@"is"] ? (value&0xff) : value)]];
         }
         AKLog(@"Metal device %@: iPadOS answers %@",device.name,[native componentsJoinedByString:@" "]);
+    });
+    // The memory the GPU may use, as the device says it, and TOLKARA_GPU_MEMORY_MB
+    // (a profile or one launch): a lower figure for an application that fills
+    // what it is told, on a device whose limit for one app is below that.
+    static dispatch_once_t working;
+    dispatch_once(&working,^{
+        SEL selector=@selector(recommendedMaxWorkingSetSize);
+        uint64_t native=[device respondsToSelector:selector] ? device.recommendedMaxWorkingSetSize : 0;
+        const char *text=getenv("TOLKARA_GPU_MEMORY_MB");
+        gpuMemoryTold=text ? strtoull(text,NULL,10)<<20 : 0;
+        if(gpuMemoryTold<(64u<<20) || (native && gpuMemoryTold>=native)) gpuMemoryTold=0;
+        AKLog(@"Metal device: recommended working set %llu MB%@",(unsigned long long)(native>>20),
+              gpuMemoryTold?[NSString stringWithFormat:@", the application is told %llu MB (TOLKARA_GPU_MEMORY_MB)",(unsigned long long)(gpuMemoryTold>>20)]:@"");
+        if(gpuMemoryTold) {
+            Method method=class_getInstanceMethod(cls,selector);
+            if(method) class_replaceMethod(cls,selector,(IMP)toldWorkingSet,method_getTypeEncoding(method));
+            else class_addMethod(cls,selector,(IMP)toldWorkingSet,"Q@:");
+        }
     });
     BOOL mac=![NSProcessInfo.processInfo.arguments containsObject:@"--native-gpu-identity"];
     struct { NSString *name; IMP imp; const char *types; } answers[]={
