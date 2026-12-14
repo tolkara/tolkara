@@ -1230,16 +1230,16 @@ static unsigned heap_image_slot(const char *name) {
     }
     return 0;   // more images than slots: "others"
 }
-// Called with the lock held.
-static void heap_classify(uint8_t *image, uint8_t *behind) {
+// Without the lock: the loader is asked about addresses here, and it has locks of its own.
+static void heap_classify(const char **image, uint8_t *behind) {
     void *frames[20]; int count=backtrace(frames,20);
-    *image=0; *behind=3;
+    *image="others"; *behind=3;
     bool direct=false;
     for (int i=0;i<count;i++) {
         uintptr_t pc=(uintptr_t)frames[i];
         size_t slot=0;
-        if (library_in_slots(pc,&slot)) { if (!direct) { *image=(uint8_t)heap_image_slot("carried library"); direct=true; } *behind=1; return; }
-        if (inside(frames[i],1)) { if (!direct) { *image=(uint8_t)heap_image_slot("the application"); direct=true; } *behind=0; return; }
+        if (library_in_slots(pc,&slot)) { if (!direct) { *image="carried library"; direct=true; } *behind=1; return; }
+        if (inside(frames[i],1)) { if (!direct) { *image="the application"; direct=true; } *behind=0; return; }
         Dl_info info;
         if (!dladdr(frames[i],&info) || !info.dli_fname) continue;
         const char *leaf=strrchr(info.dli_fname,'/'); leaf=leaf?leaf+1:info.dli_fname;
@@ -1254,20 +1254,24 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
             if (ours && !info.dli_sname) {
                 // No symbol kept: the page of the image, for looking up on the Mac.
                 static char pages[24][40]; static uintptr_t page_keys[24]; static unsigned page_count;
+                static os_unfair_lock page_lock=OS_UNFAIR_LOCK_INIT;
                 uintptr_t key=(pc-(uintptr_t)info.dli_fbase)&~(uintptr_t)0xfff; unsigned k=0;
+                os_unfair_lock_lock(&page_lock);
                 while (k<page_count && page_keys[k]!=key) k++;
                 if (k==page_count && page_count<24) { page_keys[k]=key; snprintf(pages[k],sizeof pages[k],"%.20s+%#lx",leaf,(unsigned long)key); page_count++; }
                 if (k<page_count) name=pages[k];
+                os_unfair_lock_unlock(&page_lock);
             }
-            *image=(uint8_t)heap_image_slot(name); direct=true;
+            *image=name; direct=true;
         }
         if (ours) { *behind=2; return; }
     }
 }
 static void heap_add(uintptr_t block) {
     size_t size=malloc_size((void *)block);
+    const char *name; uint8_t behind; heap_classify(&name,&behind);
     os_unfair_lock_lock(&heap_lock);
-    uint8_t image, behind; heap_classify(&image,&behind);
+    uint8_t image=(uint8_t)heap_image_slot(name);
     size_t at=(block>>4)*0x9E3779B97F4A7C15ull>>40 & (HEAP_SLOTS-1);
     for (unsigned probe=0;probe<64;probe++,at=(at+1)&(HEAP_SLOTS-1)) {
         if (heap_samples[at].block>1) continue;
