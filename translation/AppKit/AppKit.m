@@ -1055,8 +1055,12 @@ static BOOL coversLauncher(void) {
 // for its display first keeps the answer.
 static CGRect sceneBoundsBeforeWindow(void) {
     static CGRect known; static BOOL have;
-    @synchronized (AKHostView.class) { if (have) return known; }
-    if (!NSThread.isMainThread) return UIScreen.mainScreen.bounds;
+    // Another thread gets what the main thread last found.
+    if (!NSThread.isMainThread) {
+        @synchronized (AKHostView.class) { if (have) return known; }
+        static BOOL said; if (!said) { said = YES; AKLog(@"display asked before the first window and before the scene's size is known: UIScreen's bounds"); }
+        return UIScreen.mainScreen.bounds;
+    }
     UIWindowScene *scene = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
         if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
@@ -1068,12 +1072,20 @@ static CGRect sceneBoundsBeforeWindow(void) {
         AKTouchLayout layout = AKTouchLayoutFor(bounds.size, window.safeAreaInsets, [AKHostView touchControlsStripIn:window regions:&regions]);
         bounds = (CGRect){CGPointZero, layout.game.size};
     }
-    AKLog(@"display before the first window: %.0fx%.0f (UIScreen %.0fx%.0f)", bounds.size.width, bounds.size.height,
-          UIScreen.mainScreen.bounds.size.width, UIScreen.mainScreen.bounds.size.height);
-    @synchronized (AKHostView.class) { known = bounds; have = YES; }
+    @synchronized (AKHostView.class) {
+        if (!have || !CGRectEqualToRect(known, bounds))
+            AKLog(@"display before the first window: %.0fx%.0f (UIScreen %.0fx%.0f)", bounds.size.width, bounds.size.height,
+                  UIScreen.mainScreen.bounds.size.width, UIScreen.mainScreen.bounds.size.height);
+        known = bounds; have = YES;
+    }
     return bounds;
 }
-__attribute__((constructor)) static void registerSceneBounds(void) { AKScreenSetBoundsBeforeWindow(sceneBoundsBeforeWindow); }
+// Known from the launcher's scene on, so that a guest thread that asks gets it.
+__attribute__((constructor)) static void registerSceneBounds(void) {
+    AKScreenSetBoundsBeforeWindow(sceneBoundsBeforeWindow);
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { (void)note; dispatch_async(dispatch_get_main_queue(), ^{ (void)sceneBoundsBeforeWindow(); }); }];
+}
 static void coverLauncher(UIWindow *guest) {
     if (!coversLauncher()) return;
     [guestUIWindows addObject:guest];
