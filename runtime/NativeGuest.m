@@ -1311,13 +1311,20 @@ static void log_memory_kinds(void);
 static void log_heap_owners(void);
 static void heap_owners_install(void) {
     const char *wanted=getenv("TOLKARA_HEAP_OWNERS");
-    if (!wanted || strcmp(wanted,"1") || heap_samples) return;
-    heap_samples=mmap(NULL,HEAP_SLOTS*sizeof *heap_samples,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
-    if (heap_samples==MAP_FAILED) { heap_samples=NULL; return; }
-    if (pthread_key_create(&heap_busy_key,NULL)) { munmap(heap_samples,HEAP_SLOTS*sizeof *heap_samples); heap_samples=NULL; return; }
-    heap_image_names[0]="others";
-    malloc_logger=heap_logger;
-    LOG("[native] heap owners: following one malloc block in sixteen from here on\n");
+    // "memory": the periodic memory lines alone, for a program whose stacks
+    // cannot be walked (translated code).
+    static bool started;
+    bool lines_only=wanted && !strcmp(wanted,"memory");
+    if (!wanted || (strcmp(wanted,"1") && !lines_only) || started) return;
+    started=true;
+    if (!lines_only) {
+        heap_samples=mmap(NULL,HEAP_SLOTS*sizeof *heap_samples,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+        if (heap_samples==MAP_FAILED) { heap_samples=NULL; return; }
+        if (pthread_key_create(&heap_busy_key,NULL)) { munmap(heap_samples,HEAP_SLOTS*sizeof *heap_samples); heap_samples=NULL; return; }
+        heap_image_names[0]="others";
+        malloc_logger=heap_logger;
+        LOG("[native] heap owners: following one malloc block in sixteen from here on\n");
+    }
     // Every fifteen seconds as well as at the memory lines, which only a
     // device with a limit below its memory writes.
     static dispatch_source_t timer;
