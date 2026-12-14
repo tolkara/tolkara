@@ -50,6 +50,9 @@ static NativeCodeMemory local_quarantine;
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
+#include <locale.h>
+#include <xlocale.h>
+#include <wchar.h>
 #include <sys/un.h>
 #include <sys/utsname.h>
 #include <sys/ucontext.h>
@@ -996,6 +999,99 @@ extern int proc_pidfdinfo(int,int,int,void *,int);
 #include <sys/resource.h>
 #include <sys/times.h>
 #include <mach/mach_host.h>
+// Text conversion in a UTF-8 locale. macOS has locale tables for every name a
+// program is likely to ask for; an iPad has few or none, the request fails,
+// the program stays in the "C" locale and mbstowcs then refuses every byte
+// above 127. Path of Exile 2 parses names in packets that way: the first
+// player with a non-ASCII name aborted it. When a UTF-8 locale was asked for
+// and the system cannot provide one, the multibyte conversions are done here
+// as UTF-8, which is what that locale means.
+static _Atomic bool utf8_conversions;
+static bool wants_utf8(const char *name) {
+    if (!name) return false;
+    if (!*name) return true;                      // "": the user's locale, UTF-8 on a Mac
+    return strcasestr(name,"UTF-8") || strcasestr(name,"UTF8");
+}
+static bool system_converts_utf8(locale_t locale) {
+    wchar_t wide[2]={0}; const char sample[]="\xc3\xa9";
+    size_t n=locale ? mbstowcs_l(wide,sample,1,locale) : mbstowcs(wide,sample,1);
+    return n==1 && wide[0]==0xe9;
+}
+static char *guest_setlocale(int category,const char *name) {
+    char *result=setlocale(category,name);
+    if (name && (category==LC_ALL || category==LC_CTYPE) && wants_utf8(name)) {
+        if (!result) result=setlocale(LC_CTYPE,"en_US.UTF-8");
+        if (!result) result=setlocale(LC_CTYPE,"UTF-8");
+        bool converts=system_converts_utf8(NULL);
+        if (!converts) atomic_store(&utf8_conversions,true);
+        static _Atomic unsigned said;
+        if (atomic_fetch_add(&said,1)<4) LOG("[native] setlocale(%d,\"%s\") -> %s; UTF-8 conversions by %s\n",category,name,result?result:"(refused)",converts?"the system":"Tolkara");
+        if (!result) { static char granted[64]; snprintf(granted,sizeof granted,"%s",*name?name:"en_US.UTF-8"); result=granted; }
+    }
+    return result;
+}
+static locale_t guest_newlocale(int mask,const char *name,locale_t base) {
+    locale_t result=newlocale(mask,name,base);
+    if (name && (mask&LC_CTYPE_MASK) && wants_utf8(name)) {
+        if (!result) result=newlocale(mask,"en_US.UTF-8",base);
+        if (!result) result=newlocale(LC_CTYPE_MASK,"UTF-8",base);
+        if (!result) result=newlocale(mask,"C",base);
+        bool converts=result && system_converts_utf8(result);
+        if (!converts) atomic_store(&utf8_conversions,true);
+        static _Atomic unsigned said;
+        if (atomic_fetch_add(&said,1)<4) LOG("[native] newlocale(%#x,\"%s\") -> %s; UTF-8 conversions by %s\n",mask,name,result?"a locale":"(refused)",converts?"the system":"Tolkara");
+    }
+    return result;
+}
+// One UTF-8 sequence to a code point; 0 length for a malformed or truncated one.
+static size_t utf8_decode(const unsigned char *s,wchar_t *out) {
+    if (s[0]<0x80) { *out=s[0]; return 1; }
+    unsigned need=s[0]>=0xf0&&s[0]<0xf5?3:s[0]>=0xe0?2:s[0]>=0xc2?1:0; if (!need || s[0]>=0xf5) return 0;
+    unsigned value=s[0]&(0x3f>>need);
+    for (unsigned i=1;i<=need;i++) { if ((s[i]&0xc0)!=0x80) return 0; value=value<<6|(s[i]&0x3f); }
+    static const unsigned least[]={0,0x80,0x800,0x10000};
+    if (value<least[need] || value>0x10ffff || (value>=0xd800 && value<0xe000)) return 0;
+    *out=(wchar_t)value; return need+1;
+}
+static size_t utf8_encode(wchar_t c,char *out) {
+    unsigned v=(unsigned)c;
+    if (v<0x80) { out[0]=(char)v; return 1; }
+    if (v<0x800) { out[0]=(char)(0xc0|v>>6); out[1]=(char)(0x80|(v&0x3f)); return 2; }
+    if (v<0x10000) { if (v>=0xd800 && v<0xe000) return 0; out[0]=(char)(0xe0|v>>12); out[1]=(char)(0x80|((v>>6)&0x3f)); out[2]=(char)(0x80|(v&0x3f)); return 3; }
+    if (v>0x10ffff) return 0;
+    out[0]=(char)(0xf0|v>>18); out[1]=(char)(0x80|((v>>12)&0x3f)); out[2]=(char)(0x80|((v>>6)&0x3f)); out[3]=(char)(0x80|(v&0x3f)); return 4;
+}
+static size_t utf8_mbstowcs(wchar_t *wide,const char *bytes,size_t count) {
+    const unsigned char *s=(const unsigned char *)bytes; size_t done=0;
+    for (;;) {
+        if (wide && done==count) return done;
+        wchar_t c; size_t used=utf8_decode(s,&c);
+        if (!used) { errno=EILSEQ; return (size_t)-1; }
+        if (!c) { if (wide) wide[done]=0; return done; }
+        if (wide) wide[done]=c;
+        done++; s+=used;
+    }
+}
+static size_t utf8_wcstombs(char *bytes,const wchar_t *wide,size_t count) {
+    size_t done=0;
+    for (;;wide++) {
+        char one[4]; size_t used=utf8_encode(*wide,one);
+        if (!used) { errno=EILSEQ; return (size_t)-1; }
+        if (!*wide) { if (bytes && done<count) bytes[done]=0; return done; }
+        if (bytes) { if (done+used>count) return done; memcpy(bytes+done,one,used); }
+        done+=used;
+    }
+}
+static size_t guest_mbstowcs(wchar_t *w,const char *s,size_t n) { return atomic_load(&utf8_conversions)&&s ? utf8_mbstowcs(w,s,n) : mbstowcs(w,s,n); }
+static size_t guest_mbstowcs_l(wchar_t *w,const char *s,size_t n,locale_t l) { return atomic_load(&utf8_conversions)&&s ? utf8_mbstowcs(w,s,n) : mbstowcs_l(w,s,n,l); }
+static size_t guest_wcstombs(char *s,const wchar_t *w,size_t n) { return atomic_load(&utf8_conversions)&&w ? utf8_wcstombs(s,w,n) : wcstombs(s,w,n); }
+static size_t guest_wcstombs_l(char *s,const wchar_t *w,size_t n,locale_t l) { return atomic_load(&utf8_conversions)&&w ? utf8_wcstombs(s,w,n) : wcstombs_l(s,w,n,l); }
+static size_t guest_wcrtomb(char *s,wchar_t c,mbstate_t *state) {
+    if (!atomic_load(&utf8_conversions)) return wcrtomb(s,c,state);
+    char one[4]; if (!s) return 1;
+    size_t used=utf8_encode(c,one); if (!used) { errno=EILSEQ; return (size_t)-1; }
+    memcpy(s,one,used); return used;
+}
 // "Where is this process's executable?" has several doors on a Mac. Each one
 // answers with the application's own executable, as _NSGetExecutablePath does
 // here: a program that reads its own file (to check or fingerprint itself)
@@ -1314,6 +1410,8 @@ static void *hook(const char *name) {
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
     HOOK("setrlimit",guest_setrlimit);
+    HOOK("setlocale",guest_setlocale); HOOK("newlocale",guest_newlocale);
+    HOOK("mbstowcs",guest_mbstowcs); HOOK("mbstowcs_l",guest_mbstowcs_l); HOOK("wcstombs",guest_wcstombs); HOOK("wcstombs_l",guest_wcstombs_l); HOOK("wcrtomb",guest_wcrtomb);
     HOOK("proc_pidinfo",guest_proc_pidinfo); HOOK("proc_pidpath",guest_proc_pidpath); HOOK("_dyld_get_image_name",guest_image_name);
     HOOK("proc_listpidspath",guest_proc_listpidspath);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
