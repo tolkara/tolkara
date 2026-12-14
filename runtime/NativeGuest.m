@@ -1216,6 +1216,22 @@ static uint64_t guest_memory_size(uint64_t physical) {
         allowance=available ? used+available : 0;
         LOG("[native] memory: physical %llu MB, this app's allowance %llu MB (uses %llu MB now)\n",
             (unsigned long long)(physical>>20),(unsigned long long)(allowance>>20),(unsigned long long)(used>>20));
+        // Where the app's memory stood before the system ended it, if it does:
+        // one line for each new 256 MB reached past half the allowance.
+        if (allowance && allowance<physical) {
+            static dispatch_source_t watch; static uint64_t reported;
+            reported=allowance/2;
+            watch=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_global_queue(QOS_CLASS_UTILITY,0));
+            dispatch_source_set_timer(watch,DISPATCH_TIME_NOW,NSEC_PER_SEC/2,NSEC_PER_SEC/10);
+            dispatch_source_set_event_handler(watch,^{
+                task_vm_info_data_t now={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+                if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)!=KERN_SUCCESS || now.phys_footprint<reported+(256u<<20)) return;
+                reported=now.phys_footprint;
+                LOG("[native] memory: the app uses %llu MB of its %llu MB allowance, %zu MB left\n",
+                    (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(allowance>>20),nc_available_memory()>>20);
+            });
+            dispatch_resume(watch);
+        }
     });
     return allowance && allowance<physical ? allowance : physical;
 }
