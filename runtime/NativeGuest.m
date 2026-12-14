@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#include <mach/mach_vm.h>
 #include "NativeGuest.h"
 #include "DebuggerArena.h"
 #include "HostDiagnostics.h"
@@ -1207,6 +1208,35 @@ static int guest_clock_gettime(clockid_t clock,struct timespec *time) {
 // what this process may actually use: what it uses now plus what the system
 // says is still available to it, measured once at start; never more than the
 // physical memory.
+// What the app's memory is, by the kind the system files each region under:
+// dirty and compressed megabytes of the largest kinds. Reads region tables only.
+static void log_memory_kinds(void) {
+    enum { KINDS=256 };
+    static uint64_t dirty[KINDS], swapped[KINDS], reserved[KINDS];
+    memset(dirty,0,sizeof dirty); memset(swapped,0,sizeof swapped); memset(reserved,0,sizeof reserved);
+    mach_vm_address_t address=0; mach_vm_size_t size=0; natural_t depth=0;
+    for (;;) {
+        vm_region_submap_info_data_64_t info; mach_msg_type_number_t count=VM_REGION_SUBMAP_INFO_COUNT_64;
+        if (mach_vm_region_recurse(mach_task_self(),&address,&size,&depth,(vm_region_recurse_info_t)&info,&count)!=KERN_SUCCESS) break;
+        if (info.is_submap) { depth++; continue; }
+        unsigned kind=info.user_tag<KINDS ? info.user_tag : 0;
+        dirty[kind]+=(uint64_t)info.pages_dirtied*vm_kernel_page_size;
+        swapped[kind]+=(uint64_t)info.pages_swapped_out*vm_kernel_page_size;
+        reserved[kind]+=size;
+        address+=size;
+    }
+    char line[640]; size_t used=0;
+    for (int round=0;round<8;round++) {
+        unsigned best=KINDS; uint64_t most=64u<<20;
+        for (unsigned k=0;k<KINDS;k++) if (dirty[k]+swapped[k]>most) { most=dirty[k]+swapped[k]; best=k; }
+        if (best==KINDS) break;
+        used+=(size_t)snprintf(line+used,sizeof line-used," kind %u: %llu+%llu MB of %llu;",best,
+            (unsigned long long)(dirty[best]>>20),(unsigned long long)(swapped[best]>>20),(unsigned long long)(reserved[best]>>20));
+        dirty[best]=swapped[best]=0;
+        if (used>=sizeof line-80) break;
+    }
+    LOG("[native] memory kinds (dirty+compressed MB of reserved):%s\n",used ? line : " none past 64 MB");
+}
 static uint64_t guest_memory_size(uint64_t physical) {
     static uint64_t allowance; static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -1231,6 +1261,7 @@ static uint64_t guest_memory_size(uint64_t physical) {
                     (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(allowance>>20),nc_available_memory()>>20,
                     (unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
                     (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
+                log_memory_kinds();
             });
             dispatch_resume(watch);
         }
