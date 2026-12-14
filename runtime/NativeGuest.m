@@ -1207,6 +1207,117 @@ static int guest_clock_gettime(clockid_t clock,struct timespec *time) {
 // what this process may actually use: what it uses now plus what the system
 // says is still available to it, measured once at start; never more than the
 // physical memory.
+// Whose heap it is (TOLKARA_HEAP_OWNERS=1, one launch): one malloc block in
+// sixteen is followed from allocation to release and filed under the image
+// that asked for it and under whoever stands behind that call (the
+// application, a library it carries, Tolkara, or nobody of these). Counts
+// sizes and return addresses only; it reads no block's contents.
+extern void (*malloc_logger)(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
+enum { HEAP_SLOTS=1<<20, HEAP_IMAGES=64, HEAP_BEHIND=4 };
+typedef struct { uintptr_t block; uint32_t size; uint8_t image, behind; } HeapSample;
+static HeapSample *heap_samples;
+static os_unfair_lock heap_lock=OS_UNFAIR_LOCK_INIT;
+static const char *heap_image_names[HEAP_IMAGES];
+static int64_t heap_image_bytes[HEAP_IMAGES], heap_behind_bytes[HEAP_BEHIND], heap_untracked;
+static const char *const heap_behind_names[HEAP_BEHIND]={"the application","its carried libraries","Tolkara","system only"};
+static _Thread_local bool heap_busy;
+static bool heap_sampled(uintptr_t block) { return block && ((block>>4)*0x9E3779B97F4A7C15ull)>>60==0; }
+static unsigned heap_image_slot(const char *name) {
+    for (unsigned i=1;i<HEAP_IMAGES;i++) {
+        if (heap_image_names[i]==name) return i;
+        if (!heap_image_names[i]) { heap_image_names[i]=name; return i; }
+    }
+    return 0;   // more images than slots: "others"
+}
+// Called with the lock held.
+static void heap_classify(uint8_t *image, uint8_t *behind) {
+    void *frames[20]; int count=backtrace(frames,20);
+    *image=0; *behind=3;
+    bool direct=false;
+    for (int i=2;i<count;i++) {
+        uintptr_t pc=(uintptr_t)frames[i];
+        size_t slot=0;
+        if (library_in_slots(pc,&slot)) { if (!direct) { *image=(uint8_t)heap_image_slot("carried library"); direct=true; } *behind=1; return; }
+        if (inside(frames[i],1)) { if (!direct) { *image=(uint8_t)heap_image_slot("the application"); direct=true; } *behind=0; return; }
+        Dl_info info;
+        if (!dladdr(frames[i],&info) || !info.dli_fname) continue;
+        const char *leaf=strrchr(info.dli_fname,'/'); leaf=leaf?leaf+1:info.dli_fname;
+        // The allocator's own callers say nothing about the owner.
+        if (!direct && (!strcmp(leaf,"libsystem_malloc.dylib") || !strcmp(leaf,"libc++abi.dylib") || !strcmp(leaf,"libc++.1.dylib") ||
+                        !strcmp(leaf,"libsystem_c.dylib") || !strcmp(leaf,"libobjc.A.dylib") || !strcmp(leaf,"libsystem_blocks.dylib"))) continue;
+        bool ours=strstr(info.dli_fname,"/Tolkara.app/")!=NULL;
+        if (!direct) { *image=(uint8_t)heap_image_slot(info.dli_fname); direct=true; }
+        if (ours) { *behind=2; return; }
+    }
+}
+static void heap_add(uintptr_t block) {
+    size_t size=malloc_size((void *)block);
+    os_unfair_lock_lock(&heap_lock);
+    uint8_t image, behind; heap_classify(&image,&behind);
+    size_t at=(block>>4)*0x9E3779B97F4A7C15ull>>40 & (HEAP_SLOTS-1);
+    for (unsigned probe=0;probe<64;probe++,at=(at+1)&(HEAP_SLOTS-1)) {
+        if (heap_samples[at].block>1) continue;
+        heap_samples[at]=(HeapSample){block,(uint32_t)MIN(size,UINT32_MAX),image,behind};
+        heap_image_bytes[image]+=(int64_t)size; heap_behind_bytes[behind]+=(int64_t)size;
+        os_unfair_lock_unlock(&heap_lock);
+        return;
+    }
+    heap_untracked++;
+    os_unfair_lock_unlock(&heap_lock);
+}
+static void heap_remove(uintptr_t block) {
+    os_unfair_lock_lock(&heap_lock);
+    size_t at=(block>>4)*0x9E3779B97F4A7C15ull>>40 & (HEAP_SLOTS-1);
+    for (unsigned probe=0;probe<64;probe++,at=(at+1)&(HEAP_SLOTS-1)) {
+        if (!heap_samples[at].block) break;
+        if (heap_samples[at].block!=block) continue;
+        heap_image_bytes[heap_samples[at].image]-=heap_samples[at].size; heap_behind_bytes[heap_samples[at].behind]-=heap_samples[at].size;
+        heap_samples[at].block=1;   // passed over by later searches
+        break;
+    }
+    os_unfair_lock_unlock(&heap_lock);
+}
+static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip) {
+    (void)skip; (void)arg1;
+    if (heap_busy) return;
+    bool allocates=type&2, releases=type&4;
+    uintptr_t released=releases ? arg2 : 0, made=allocates ? result : 0;
+    if (!heap_sampled(released) && !heap_sampled(made)) return;
+    heap_busy=true;
+    if (heap_sampled(released)) heap_remove(released);
+    if (heap_sampled(made)) heap_add(made);
+    heap_busy=false;
+    (void)arg3;
+}
+static void heap_owners_install(void) {
+    const char *wanted=getenv("TOLKARA_HEAP_OWNERS");
+    if (!wanted || strcmp(wanted,"1") || heap_samples) return;
+    heap_samples=mmap(NULL,HEAP_SLOTS*sizeof *heap_samples,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+    if (heap_samples==MAP_FAILED) { heap_samples=NULL; return; }
+    heap_image_names[0]="others";
+    malloc_logger=heap_logger;
+    LOG("[native] heap owners: following one malloc block in sixteen from here on\n");
+}
+static void log_heap_owners(void) {
+    if (!heap_samples) return;
+    char line[900]; size_t used=0;
+    os_unfair_lock_lock(&heap_lock);
+    for (unsigned k=0;k<HEAP_BEHIND;k++)
+        used+=(size_t)snprintf(line+used,sizeof line-used," %s %lld MB;",heap_behind_names[k],(long long)(heap_behind_bytes[k]*16>>20));
+    int64_t bytes[HEAP_IMAGES]; memcpy(bytes,heap_image_bytes,sizeof bytes);
+    used+=(size_t)snprintf(line+used,sizeof line-used," asked for by:");
+    for (int round=0;round<10 && used<sizeof line-120;round++) {
+        unsigned best=HEAP_IMAGES; int64_t most=(8<<20)/16;
+        for (unsigned i=0;i<HEAP_IMAGES;i++) if (bytes[i]>most) { most=bytes[i]; best=i; }
+        if (best==HEAP_IMAGES) break;
+        const char *name=heap_image_names[best]?:"?", *leaf=strrchr(name,'/');
+        used+=(size_t)snprintf(line+used,sizeof line-used," %s %lld MB;",leaf?leaf+1:name,(long long)(most*16>>20));
+        bytes[best]=0;
+    }
+    long long untracked=heap_untracked;
+    os_unfair_lock_unlock(&heap_lock);
+    LOG("[native] heap since the start of following, behind the call:%s (%lld blocks not followed)\n",line,untracked);
+}
 // What the app's memory is, by the kind the system files each region under:
 // dirty and compressed megabytes of the largest kinds. Reads region tables only.
 // iOS's SDK withholds mach_vm.h; the call itself is in the system library.
@@ -1263,6 +1374,7 @@ static uint64_t guest_memory_size(uint64_t physical) {
                     (unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
                     (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
                 log_memory_kinds();
+                log_heap_owners();
             });
             dispatch_resume(watch);
         }
@@ -3054,6 +3166,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
     LOG("[native] unwind metadata registered for executable and %zu libraries\n", carried.count);
     { extern void ng_install_terminate_report(void); ng_install_terminate_report(); }
     guest_time_install();
+    heap_owners_install();
     {
         // Measured, not changed: a Mac's default "C" locale passes bytes above
         // 127 through mbstowcs one to one. Does this system's?
