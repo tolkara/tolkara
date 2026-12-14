@@ -1248,7 +1248,18 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
                         !strcmp(leaf,"libsystem_c.dylib") || !strcmp(leaf,"libobjc.A.dylib") || !strcmp(leaf,"libsystem_blocks.dylib"))) continue;
         bool ours=strstr(info.dli_fname,"/Tolkara.app/")!=NULL;
         // Tolkara's own code is named by function: which of its doors the block came through.
-        if (!direct) { *image=(uint8_t)heap_image_slot(ours && info.dli_sname ? info.dli_sname : info.dli_fname); direct=true; }
+        if (!direct) {
+            const char *name=ours && info.dli_sname ? info.dli_sname : info.dli_fname;
+            if (ours && !info.dli_sname) {
+                // No symbol kept: the page of the image, for looking up on the Mac.
+                static char pages[24][40]; static uintptr_t page_keys[24]; static unsigned page_count;
+                uintptr_t key=(pc-(uintptr_t)info.dli_fbase)&~(uintptr_t)0xfff; unsigned k=0;
+                while (k<page_count && page_keys[k]!=key) k++;
+                if (k==page_count && page_count<24) { page_keys[k]=key; snprintf(pages[k],sizeof pages[k],"%.20s+%#lx",leaf,(unsigned long)key); page_count++; }
+                if (k<page_count) name=pages[k];
+            }
+            *image=(uint8_t)heap_image_slot(name); direct=true;
+        }
         if (ours) { *behind=2; return; }
     }
 }
