@@ -41,8 +41,9 @@
     "WINEDLLOVERRIDES": "d3d11,d3d10core=n,b;mscoree,mshtml=",
     "WINE_D3D_CONFIG": "renderer=vulkan",
     "WINESHAREDDATAREADS": "1",
-    "DXVK_ASYNC": "1"
+    "DXVK_ASYNC": "1",
+    "FEX_TSOENABLED": "0"
   },
   "tested": "2026-12-14, iPad Pro M5, client 1.0.0.3.3 from GGG's installer, runtime with tools/wine-patches/shared-data-reads.patch: patcher and its 144 GB download, sign-in (e-mail unlock code, then saved details), character selection and the first town (Clearfell Encampment) through Direct3D 11 and DXVK. Without DXVK_ASYNC=1 the game's watchdog ends it while an area's shaders compile (\"Deadlock detected ... Present\"). Gateway pings show \"?\". Controllers are not connected.",
-  "notes": "Experimental. The Windows client from GGG's own installer with the Wine and FEX runtime; copied with the game workspace's tools/install-windows.py. The client's self-update starts a second process, which this profile refuses: put the downloaded PathOfExile.tmp in place of PathOfExile.exe by hand. Needs lib/libgnutls.30.dylib among the libraries for HTTPS."
+  "notes": "Experimental. The Windows client from GGG's own installer with the Wine and FEX runtime; copied with the game workspace's tools/install-windows.py. The client's self-update starts a second process, which this profile refuses: put the downloaded PathOfExile.tmp in place of PathOfExile.exe by hand. Needs lib/libgnutls.30.dylib among the libraries for HTTPS. FEX_TSOENABLED=0 trades x86 memory ordering for speed (the user saw a small gain in town); if the game misbehaves across threads, remove it first."
 }
