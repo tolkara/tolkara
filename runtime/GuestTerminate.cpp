@@ -11,6 +11,7 @@
 #include <unwind.h>
 #include <execinfo.h>
 
+extern "C" void ng_network_ring_dump(void);
 namespace {
 struct Walk { unsigned count; uintptr_t last; uintptr_t pcs[40]; };
 _Unwind_Reason_Code step(struct _Unwind_Context *context, void *argument) {
@@ -34,6 +35,7 @@ void report() {
                  walk.count, (unsigned long)walk.last, depth);
     for (unsigned i = 0; i < walk.count && i < 40; i++) std::fprintf(stderr, "[native] unwound frame %u pc=%#lx\n", i, (unsigned long)walk.pcs[i]);
     for (int i = 0; i < depth; i++) std::fprintf(stderr, "[native] chained frame %d pc=%#lx\n", i, (unsigned long)(uintptr_t)frames[i]);
+    ng_network_ring_dump();
     std::fflush(stderr);
     if (previous) previous();
     std::abort();

@@ -1092,6 +1092,35 @@ static size_t guest_wcrtomb(char *s,wchar_t c,mbstate_t *state) {
     size_t used=utf8_encode(c,one); if (!used) { errno=EILSEQ; return (size_t)-1; }
     memcpy(s,one,used); return used;
 }
+// The application's last socket operations, kept in memory and printed only
+// when the process is about to end on an uncaught exception: sizes, results
+// and times, never the bytes.
+typedef struct { uint64_t ms; int fd; char op; long asked, result; int code; unsigned thread; } NetEvent;
+enum { NET_RING=192 };
+static NetEvent net_ring[NET_RING]; static _Atomic unsigned net_next;
+static _Atomic signed char fd_kind[1024];   // 0 unknown, 1 socket, -1 not
+static uint64_t net_ms(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC)/1000000; }
+static bool is_socket(int fd) {
+    if (fd<0 || fd>=1024) return false;
+    signed char kind=atomic_load(&fd_kind[fd]);
+    if (!kind) { struct stat st; kind=(!fstat(fd,&st) && S_ISSOCK(st.st_mode))?1:-1; atomic_store(&fd_kind[fd],kind); }
+    return kind>0;
+}
+static void net_note(char op,int fd,long asked,long result,int code) {
+    unsigned at=atomic_fetch_add(&net_next,1)%NET_RING;
+    net_ring[at]=(NetEvent){net_ms(),fd,op,asked,result,result<0?code:0,trace_tid()};
+}
+void ng_network_ring_dump(void) {
+    unsigned end=atomic_load(&net_next), count=end<NET_RING?end:NET_RING; uint64_t now=net_ms();
+    fprintf(stderr,"[native] last %u socket operations (ms before now, op r=recv s=send R=read W=write c=close k=socket, fd, asked, result, errno, thread):\n",count);
+    for (unsigned i=0;i<count;i++) { NetEvent *e=&net_ring[(end-count+i)%NET_RING];
+        fprintf(stderr,"[native] net -%llu %c fd=%d asked=%ld result=%ld errno=%d t%u\n",(unsigned long long)(now-e->ms),e->op,e->fd,e->asked,e->result,e->code,e->thread); }
+}
+static ssize_t ring_recv(int fd,void *buffer,size_t size,int flags) { ssize_t r=recv(fd,buffer,size,flags); int code=errno; net_note('r',fd,(long)size,(long)r,code); errno=code; return r; }
+static ssize_t ring_send(int fd,const void *buffer,size_t size,int flags) { ssize_t r=send(fd,buffer,size,flags); int code=errno; net_note('s',fd,(long)size,(long)r,code); errno=code; return r; }
+static ssize_t ring_read(int fd,void *buffer,size_t size) { ssize_t r=read(fd,buffer,size); if (is_socket(fd)) { int code=errno; net_note('R',fd,(long)size,(long)r,code); errno=code; } return r; }
+static ssize_t ring_write(int fd,const void *buffer,size_t size) { ssize_t r=write(fd,buffer,size); if (is_socket(fd)) { int code=errno; net_note('W',fd,(long)size,(long)r,code); errno=code; } return r; }
+static int ring_close(int fd) { if (fd>=0 && fd<1024) { if (atomic_load(&fd_kind[fd])>0) net_note('c',fd,0,0,0); atomic_store(&fd_kind[fd],0); } return close(fd); }
 // "Where is this process's executable?" has several doors on a Mac. Each one
 // answers with the application's own executable, as _NSGetExecutablePath does
 // here: a program that reads its own file (to check or fingerprint itself)
@@ -1410,6 +1439,7 @@ static void *hook(const char *name) {
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
     HOOK("setrlimit",guest_setrlimit);
+    if (!gsv_enabled() && !trace_guest) { HOOK("recv",ring_recv); HOOK("send",ring_send); HOOK("read",ring_read); HOOK("write",ring_write); HOOK("close",ring_close); }
     HOOK("setlocale",guest_setlocale); HOOK("newlocale",guest_newlocale);
     HOOK("mbstowcs",guest_mbstowcs); HOOK("mbstowcs_l",guest_mbstowcs_l); HOOK("wcstombs",guest_wcstombs); HOOK("wcstombs_l",guest_wcstombs_l); HOOK("wcrtomb",guest_wcrtomb);
     HOOK("proc_pidinfo",guest_proc_pidinfo); HOOK("proc_pidpath",guest_proc_pidpath); HOOK("_dyld_get_image_name",guest_image_name);
@@ -2855,15 +2885,11 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
     LOG("[native] unwind metadata registered for executable and %zu libraries\n", carried.count);
     { extern void ng_install_terminate_report(void); ng_install_terminate_report(); }
     {
-        // A Mac application starts with its character type locale set to UTF-8
-        // (AppKit does it), so plain mbstowcs and wcstombs convert UTF-8 text.
-        // The host is not an AppKit process: do AppKit's part.
-        char before[64]; const char *current=setlocale(LC_CTYPE,NULL); snprintf(before,sizeof before,"%s",current?current:"(none)");
-        const char *set=setlocale(LC_CTYPE,"UTF-8");
-        if (!set) set=setlocale(LC_CTYPE,"en_US.UTF-8");
-        bool converts=system_converts_utf8(NULL);
-        if (!converts) atomic_store(&utf8_conversions,true);
-        LOG("[native] character type locale was %s, now %s; UTF-8 conversions by %s\n",before,set?set:"(refused)",converts?"the system":"Tolkara");
+        // Measured, not changed: a Mac's default "C" locale passes bytes above
+        // 127 through mbstowcs one to one. Does this system's?
+        wchar_t wide[4]={0}; size_t n=mbstowcs(wide,"\xc3\xa9",3);
+        const char *current=setlocale(LC_CTYPE,NULL);
+        LOG("[native] character type locale %s: mbstowcs of two high bytes -> %ld\n",current?current:"(none)",(long)n);
     }
     {
         // The application's own global operator new and delete serve the
