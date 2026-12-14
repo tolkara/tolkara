@@ -125,12 +125,18 @@ export PATH="$PATH:$W/llvm-mingw/bin"
 DLOPENED="gnutls freetype"
 soname() { basename "$(otool -D "$(brew --prefix "$1")/lib/lib$1.dylib" | tail -1)"; }
 SONAMES=(); for lib in $DLOPENED; do SONAMES+=("ac_cv_lib_soname_$lib=@rpath/$(soname "$lib")"); done
-if [ ! -f "$WINE_BUILD/.configured" ] || ! grep -q '@rpath/libgnutls' "$WINE_BUILD/include/config.h" 2>/dev/null; then
+# Vulkan is MoltenVK, opened by this name and not bundled here: Tolkara maps
+# the name to the iOS MoltenVK it embeds (TOLKARA_VULKAN_RUNTIME), and on a
+# Mac a builder may put a macOS libMoltenVK.dylib into Wine/lib
+# (docs/WINDOWS.md, "Vulkan graphics"). Without one, Vulkan fails to load and
+# everything else runs.
+SONAMES+=("ac_cv_lib_soname_MoltenVK=@rpath/libMoltenVK.dylib")
+if [ ! -f "$WINE_BUILD/.configured" ] || ! grep -q '@rpath/libgnutls' "$WINE_BUILD/include/config.h" 2>/dev/null \
+    || ! grep -q '@rpath/libMoltenVK' "$WINE_BUILD/include/config.h" 2>/dev/null; then
     MACSDK="$(xcrun --sdk macosx --show-sdk-path)"
     # Wine's configure builds the Unix side with the host clang and every PE
     # side with the mingw clang it is pointed at. No X11, ALSA or PulseAudio on
-    # macOS; CoreAudio and the Mac driver are detected. Vulkan (MoltenVK) and
-    # GStreamer are left to autodetection for now.
+    # macOS; CoreAudio and the Mac driver are detected.
     (cd "$W/wine-build" && CC="xcrun clang" CXX="xcrun clang++" \
         CFLAGS="-isysroot $MACSDK -mmacosx-version-min=14.0" LDFLAGS="-isysroot $MACSDK" \
         "$W/src/wine/configure" --prefix="$W/Wine" --enable-archs=arm64ec,aarch64,i386 \
