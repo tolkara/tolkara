@@ -41,6 +41,6 @@
     "WINEDLLOVERRIDES": "d3d11,d3d10core=n,b;mscoree,mshtml=",
     "WINE_D3D_CONFIG": "renderer=vulkan"
   },
-  "tested": "Untested: a first trial of GGG's standalone Windows x86-64 client on the iPad Pro M5.",
-  "notes": "Experimental. The Windows client from GGG's own installer with the Wine and FEX runtime; copied with the game workspace's tools/install-windows.py. The macOS client (path-of-exile-2) starts on the iPad but its sign-in is refused and it has no controller input."
+  "tested": "2026-12-14, iPad Pro M5, client 1.0.0.3.3 from GGG's installer: the patcher window, HTTPS downloads and the game's own 144 GB data download work; the game then stops at start-up with a page fault reading 0x7FFE0308 (the Windows shared-data page at its fixed address, which this runtime cannot map below 4 GB; docs/WINDOWS.md). No picture, sign-in or play yet.",
+  "notes": "Experimental. The Windows client from GGG's own installer with the Wine and FEX runtime; copied with the game workspace's tools/install-windows.py. The client's self-update starts a second process, which this profile refuses: put the downloaded PathOfExile.tmp in place of PathOfExile.exe by hand. Needs lib/libgnutls.30.dylib among the libraries for HTTPS."
 }
