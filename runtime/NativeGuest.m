@@ -1567,9 +1567,30 @@ static void case_found(const char *path, const char *found) {
         shown_asked,shown_actual);
     errno=code;
 }
+// A program that opens "its own executable" by a path it worked out for this
+// process (there are more ways to work it out than can be answered one by
+// one) reads the application's executable, never the host's. Read-only opens
+// only; nothing may write to either file.
+static const char *own_executable(const char *path, int flags, void *caller) {
+    static char host[PATH_MAX]; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        extern int _NSGetExecutablePath(char *, uint32_t *);
+        char raw[PATH_MAX]; uint32_t size=sizeof raw;
+        if (_NSGetExecutablePath(raw,&size) || !realpath(raw,host)) host[0]=0;
+    });
+    if (!host[0] || !path || (flags&O_ACCMODE)!=O_RDONLY) return path;
+    const char *name=strrchr(host,'/'), *asked=strrchr(path,'/');
+    if (!name || strcmp(asked?asked+1:path, name+1)) return path;   // cheap test first
+    char real[PATH_MAX];
+    if (!realpath(path,real) || strcmp(real,host)) return path;
+    if (trace_guest) { char where[512]; describe_caller(caller,where,sizeof where);
+        log_once("[native] [t%u] open of the host executable from %s: the application's executable instead\n",trace_tid(),where); }
+    return guest.path;
+}
 static int guest_open(const char *path, int flags, ...) {
     char local_path[PATH_MAX]; path=gsv_string(path,local_path,sizeof local_path);
     if(!path) return -1;
+    path=own_executable(path,flags,__builtin_return_address(0));
     int mode=0;
     if (flags&O_CREAT) { va_list arguments; va_start(arguments,flags); mode=va_arg(arguments,int); va_end(arguments); }
     int fd=open(path,flags,mode);
@@ -1659,8 +1680,9 @@ static FILE *traced_fopen(FILE *(*real)(const char *, const char *), const char 
     else trace_success("fopen",path,-1);
     return file;
 }
-static FILE *guest_fopen(const char *path, const char *mode) { return traced_fopen(plain_fopen,path,mode); }
-static FILE *guest_fopen_extsn(const char *path, const char *mode) { return traced_fopen(fopen,path,mode); }
+static int fopen_flags(const char *mode) { return mode && (strchr(mode,'w') || strchr(mode,'a') || strchr(mode,'+')) ? O_RDWR : O_RDONLY; }
+static FILE *guest_fopen(const char *path, const char *mode) { return traced_fopen(plain_fopen,own_executable(path,fopen_flags(mode),__builtin_return_address(0)),mode); }
+static FILE *guest_fopen_extsn(const char *path, const char *mode) { return traced_fopen(fopen,own_executable(path,fopen_flags(mode),__builtin_return_address(0)),mode); }
 static DIR *guest_opendir(const char *path) {
     char local_path[PATH_MAX]; path=gsv_string(path,local_path,sizeof local_path);
     if(!path) return NULL;
