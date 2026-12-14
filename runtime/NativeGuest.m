@@ -1100,6 +1100,7 @@ static size_t guest_wcrtomb(char *s,wchar_t c,mbstate_t *state) {
 typedef struct { uint64_t ms; int fd; char op; long asked, result; int code; unsigned thread, repeats; } NetEvent;
 enum { NET_RING=256 };
 static NetEvent net_ring[NET_RING]; static _Atomic unsigned net_next;
+static NetEvent rare_ring[NET_RING]; static unsigned rare_next;   // everything but plain traffic, with its own room
 static _Atomic signed char fd_kind[1024];   // 0 unknown, 1 socket, -1 not
 static uint64_t net_ms(void) { return clock_gettime_nsec_np(CLOCK_MONOTONIC)/1000000; }
 static bool is_socket(int fd) {
@@ -1112,6 +1113,11 @@ static os_unfair_lock net_lock=OS_UNFAIR_LOCK_INIT;
 static int net_last[1024];   // ring slot + 1 of the descriptor's latest entry
 static void net_note(char op,int fd,long asked,long result,int code) {
     os_unfair_lock_lock(&net_lock);
+    bool traffic=(op=='V' || op=='s' || op=='r' || op=='R' || op=='W') && (result>=0 || code==EAGAIN);
+    if (!traffic) {
+        rare_ring[rare_next++%NET_RING]=(NetEvent){net_ms(),fd,op,asked,result,result<0?code:0,trace_tid(),0};
+        os_unfair_lock_unlock(&net_lock); return;
+    }
     // The same operation with the same sizes again on a descriptor (a heartbeat,
     // an empty poll) only counts up, so that it cannot push the rest out.
     if (fd>=0 && fd<1024 && net_last[fd]) {
@@ -1126,6 +1132,10 @@ static void net_note(char op,int fd,long asked,long result,int code) {
     os_unfair_lock_unlock(&net_lock);
 }
 void ng_network_ring_dump(void) {
+    { unsigned end=rare_next, count=end<NET_RING?end:NET_RING; uint64_t now=net_ms();
+      fprintf(stderr,"[native] last %u other socket events (failures, shutdowns, connects, closes):\n",count);
+      for (unsigned i=0;i<count;i++) { NetEvent *e=&rare_ring[(end-count+i)%NET_RING];
+          fprintf(stderr,"[native] rare -%llu %c fd=%d asked=%ld result=%ld errno=%d t%u\n",(unsigned long long)(now-e->ms),e->op,e->fd,e->asked,e->result,e->code,e->thread); } }
     unsigned end=atomic_load(&net_next), count=end<NET_RING?end:NET_RING; uint64_t now=net_ms();
     fprintf(stderr,"[native] last %u socket operations (ms before now, op r=recv s=send R=read W=write V=readv c=close h=shutdown C=connect with port as asked; fd, asked, result, errno, thread, times repeated):\n",count);
     for (unsigned i=0;i<count;i++) { NetEvent *e=&net_ring[(end-count+i)%NET_RING];
@@ -1136,6 +1146,7 @@ static ssize_t ring_send(int fd,const void *buffer,size_t size,int flags) { ssiz
 static ssize_t ring_read(int fd,void *buffer,size_t size) { ssize_t r=read(fd,buffer,size); if (is_socket(fd)) { int code=errno; net_note('R',fd,(long)size,(long)r,code); errno=code; } return r; }
 static ssize_t ring_write(int fd,const void *buffer,size_t size) { ssize_t r=write(fd,buffer,size); if (is_socket(fd)) { int code=errno; net_note('W',fd,(long)size,(long)r,code); errno=code; } return r; }
 static ssize_t ring_readv(int fd,const struct iovec *vectors,int count) { ssize_t r=readv(fd,vectors,count); if (is_socket(fd)) { int code=errno; long asked=0; for (int i=0;i<count;i++) asked+=(long)vectors[i].iov_len; net_note('V',fd,asked,(long)r,code); errno=code; } return r; }
+static int ring_socket(int domain,int type,int protocol) { int fd=socket(domain,type,protocol), code=errno; if (fd>=0 && fd<1024) atomic_store(&fd_kind[fd],1); net_note('k',fd,type,fd,code); errno=code; return fd; }
 static int ring_shutdown(int fd,int how) { int r=shutdown(fd,how), code=errno; net_note('h',fd,how,r,code); errno=code; return r; }
 static int ring_connect(int fd,const struct sockaddr *address,socklen_t length) { int r=connect(fd,address,length), code=errno; long port=address && address->sa_family==AF_INET ? ntohs(((const struct sockaddr_in *)address)->sin_port) : 0; net_note('C',fd,port,r,code); errno=code; return r; }
 static int ring_close(int fd) { if (fd>=0 && fd<1024) { if (atomic_load(&fd_kind[fd])>0) net_note('c',fd,0,0,0); atomic_store(&fd_kind[fd],0); } return close(fd); }
@@ -1457,7 +1468,7 @@ static void *hook(const char *name) {
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
     HOOK("setrlimit",guest_setrlimit);
-    if (!gsv_enabled() && !trace_guest) { HOOK("recv",ring_recv); HOOK("send",ring_send); HOOK("read",ring_read); HOOK("write",ring_write); HOOK("close",ring_close); HOOK("readv",ring_readv); HOOK("shutdown",ring_shutdown); HOOK("connect",ring_connect); }
+    if (!gsv_enabled() && !trace_guest) { HOOK("recv",ring_recv); HOOK("send",ring_send); HOOK("read",ring_read); HOOK("write",ring_write); HOOK("close",ring_close); HOOK("readv",ring_readv); HOOK("shutdown",ring_shutdown); HOOK("connect",ring_connect); HOOK("socket",ring_socket); }
     HOOK("setlocale",guest_setlocale); HOOK("newlocale",guest_newlocale);
     HOOK("mbstowcs",guest_mbstowcs); HOOK("mbstowcs_l",guest_mbstowcs_l); HOOK("wcstombs",guest_wcstombs); HOOK("wcstombs_l",guest_wcstombs_l); HOOK("wcrtomb",guest_wcrtomb);
     HOOK("proc_pidinfo",guest_proc_pidinfo); HOOK("proc_pidpath",guest_proc_pidpath); HOOK("_dyld_get_image_name",guest_image_name);
