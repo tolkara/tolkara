@@ -57,8 +57,10 @@ Standalone native executables and Python `unittest`, with ASan/UBSan where confi
 For this branch's Cyberpunk experiment, the user explicitly authorized a rare
 exception on 2026-09-26: runtime memory emulation may fetch the faulting
 instruction and execute its memory access against software backing. The opt-in
-was extended to Steam by the user on 2026-10-14. It remains opt-in and
-restricted to Cyberpunk and Steam. The general rule below stands for other apps, and
+was extended to Steam by the user on 2026-10-14, and on 2026-12-14 to Path of
+Exile 2's Windows client, for reads of the Windows shared-data page at its
+fixed address (`0x7ffe0000`), which iPadOS cannot map. It remains opt-in and
+restricted to Cyberpunk, Steam and that case. The general rule below stands for other apps, and
 the bans on game-code reverse engineering, binary patches, debugger attachment
 after entry, input automation and integrity workarounds still apply. See
 `docs/SOFTWARE_MEMORY.md` for the tested scope and current limits.
