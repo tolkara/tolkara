@@ -1199,6 +1199,26 @@ static int guest_clock_gettime(clockid_t clock,struct timespec *time) {
     time->tv_sec=(time_t)(ns/1000000000); time->tv_nsec=(long)(ns%1000000000);
     return result;
 }
+// "How much memory does this machine have?" On a Mac an application may use
+// most of what it is told. Here the system ends an app at its own allowance,
+// which on a phone is about half the physical memory: an application that
+// sizes its caches from the physical figure runs into it (Path of Exile 2 was
+// ended at 6.15 GB on a 12 GB phone, at its lowest settings). The answer is
+// what this process may actually use: what it uses now plus what the system
+// says is still available to it, measured once at start; never more than the
+// physical memory.
+static uint64_t guest_memory_size(uint64_t physical) {
+    static uint64_t allowance; static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        task_vm_info_data_t vm={0}; mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+        uint64_t used=task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&vm,&count)==KERN_SUCCESS ? vm.phys_footprint : 0;
+        uint64_t available=nc_available_memory();
+        allowance=available ? used+available : 0;
+        LOG("[native] memory: physical %llu MB, this app's allowance %llu MB (uses %llu MB now)\n",
+            (unsigned long long)(physical>>20),(unsigned long long)(allowance>>20),(unsigned long long)(used>>20));
+    });
+    return allowance && allowance<physical ? allowance : physical;
+}
 // "Where is this process's executable?" has several doors on a Mac. Each one
 // answers with the application's own executable, as _NSGetExecutablePath does
 // here: a program that reads its own file (to check or fingerprint itself)
@@ -2040,6 +2060,9 @@ static const char *guest_chip_name(void) {
 static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
     int result=sysctlbyname(name,oldp,oldlenp,newp,newlen);
     int code=errno;
+    if (!result && name && !strcmp(name,"hw.memsize") && oldp && oldlenp && *oldlenp==sizeof(uint64_t) && !newp) {
+        uint64_t physical; memcpy(&physical,oldp,sizeof physical); physical=guest_memory_size(physical); memcpy(oldp,&physical,sizeof physical);
+    }
     if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
        ng_limit_cpu_answer(name,oldp,*oldlenp,software_cpu_limit))
         log_once("[software-vm] guest CPU topology query %s capped at %u\n",name,software_cpu_limit);
@@ -2084,6 +2107,9 @@ static int guest_sysctlbyname(const char *name, void *oldp, size_t *oldlenp, voi
 }
 static int guest_sysctl(int *name,u_int count,void *oldp,size_t *oldlenp,void *newp,size_t newlen) {
     int result=sysctl(name,count,oldp,oldlenp,newp,newlen), saved=errno;
+    if (!result && name && count==2 && name[0]==CTL_HW && name[1]==HW_MEMSIZE && oldp && oldlenp && *oldlenp==sizeof(uint64_t) && !newp) {
+        uint64_t physical; memcpy(&physical,oldp,sizeof physical); physical=guest_memory_size(physical); memcpy(oldp,&physical,sizeof physical);
+    }
     const char *cpu=result ? NULL : ng_cpu_mib_name(name,count);
     if(!result && gsv_enabled() && oldlenp && !newp && !newlen &&
        ng_limit_cpu_answer(cpu,oldp,*oldlenp,software_cpu_limit))
