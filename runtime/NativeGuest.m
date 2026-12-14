@@ -2855,6 +2855,17 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
     LOG("[native] unwind metadata registered for executable and %zu libraries\n", carried.count);
     { extern void ng_install_terminate_report(void); ng_install_terminate_report(); }
     {
+        // A Mac application starts with its character type locale set to UTF-8
+        // (AppKit does it), so plain mbstowcs and wcstombs convert UTF-8 text.
+        // The host is not an AppKit process: do AppKit's part.
+        char before[64]; const char *current=setlocale(LC_CTYPE,NULL); snprintf(before,sizeof before,"%s",current?current:"(none)");
+        const char *set=setlocale(LC_CTYPE,"UTF-8");
+        if (!set) set=setlocale(LC_CTYPE,"en_US.UTF-8");
+        bool converts=system_converts_utf8(NULL);
+        if (!converts) atomic_store(&utf8_conversions,true);
+        LOG("[native] character type locale was %s, now %s; UTF-8 conversions by %s\n",before,set?set:"(refused)",converts?"the system":"Tolkara");
+    }
+    {
         // The application's own global operator new and delete serve the
         // system's libraries too, as dyld arranges on macOS (GuestOperatorNew.c).
         static const char *const names[5]={"__Znwm","__Znam","__ZnwmRKSt9nothrow_t","__ZdlPv","__ZdaPv"};
