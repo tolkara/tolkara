@@ -1309,7 +1309,42 @@ static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t
 }
 static void log_memory_kinds(void);
 static void log_heap_owners(void);
+// TOLKARA_PROBE_FILE_MEMORY=1 (one launch): what this system charges an app
+// for 256 MB of written anonymous memory and for 256 MB of written pages of
+// a shared file mapping. Tolkara's own scratch memory only.
+static uint64_t probe_footprint(uint64_t *internal, uint64_t *external) {
+    task_vm_info_data_t now={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)!=KERN_SUCCESS) return 0;
+    *internal=now.internal; *external=now.external;
+    return now.phys_footprint;
+}
+static void probe_file_memory(void) {
+    const char *wanted=getenv("TOLKARA_PROBE_FILE_MEMORY");
+    if (!wanted || strcmp(wanted,"1")) return;
+    size_t size=256u<<20; uint64_t i0,e0,i1,e1;
+    uint64_t before=probe_footprint(&i0,&e0);
+    char *anonymous=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
+    if (anonymous!=MAP_FAILED) { for (size_t at=0;at<size;at+=4096) anonymous[at]=(char)(at>>12|1); }
+    uint64_t after=probe_footprint(&i1,&e1);
+    LOG("[native] file memory probe: 256 MB anonymous written: footprint +%lld MB, internal +%lld MB, external +%lld MB\n",
+        (long long)(after-before)>>20,(long long)(i1-i0)>>20,(long long)(e1-e0)>>20);
+    if (anonymous!=MAP_FAILED) munmap(anonymous,size);
+    char path[1024]; snprintf(path,sizeof path,"%s/tolkara-file-memory-probe",[NSTemporaryDirectory() stringByDeletingLastPathComponent].fileSystemRepresentation);
+    snprintf(path,sizeof path,"%stolkara-file-memory-probe",NSTemporaryDirectory().fileSystemRepresentation);
+    int fd=open(path,O_RDWR|O_CREAT|O_TRUNC,0600);
+    if (fd<0 || ftruncate(fd,(off_t)size)) { LOG("[native] file memory probe: no scratch file (errno %d)\n",errno); if (fd>=0) close(fd); return; }
+    unlink(path);
+    before=probe_footprint(&i0,&e0);
+    char *shared=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0);
+    if (shared==MAP_FAILED) { LOG("[native] file memory probe: mapping refused (errno %d)\n",errno); close(fd); return; }
+    for (size_t at=0;at<size;at+=4096) shared[at]=(char)(at>>12|1);
+    after=probe_footprint(&i1,&e1);
+    LOG("[native] file memory probe: 256 MB of a shared file mapping written: footprint +%lld MB, internal +%lld MB, external +%lld MB\n",
+        (long long)(after-before)>>20,(long long)(i1-i0)>>20,(long long)(e1-e0)>>20);
+    munmap(shared,size); close(fd);
+}
 static void heap_owners_install(void) {
+    probe_file_memory();
     const char *wanted=getenv("TOLKARA_HEAP_OWNERS");
     // "memory": the periodic memory lines alone, for a program whose stacks
     // cannot be walked (translated code).
@@ -1335,7 +1370,7 @@ static void heap_owners_install(void) {
         if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)==KERN_SUCCESS)
             LOG("[native] memory now: %llu MB (anonymous %llu MB, compressed %llu MB, graphics %lld MB, mapped files %llu MB)\n",
                 (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
-                (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
+                (long long)((now.ledger_tag_graphics_footprint+now.ledger_tag_graphics_footprint_compressed)>>20),(unsigned long long)(now.external>>20));
         log_memory_kinds(); log_heap_owners();
     });
     dispatch_resume(timer);
@@ -1366,6 +1401,9 @@ static void log_heap_owners(void) {
 extern kern_return_t mach_vm_region_recurse(vm_map_t, mach_vm_address_t *, mach_vm_size_t *, natural_t *, vm_region_recurse_info_t, mach_msg_type_number_t *);
 static void log_memory_kinds(void) {
     enum { KINDS=256 };
+    // Two timers call this; the tables below are shared.
+    static os_unfair_lock walking=OS_UNFAIR_LOCK_INIT;
+    if (!os_unfair_lock_trylock(&walking)) return;
     static uint64_t dirty[KINDS], swapped[KINDS], reserved[KINDS];
     memset(dirty,0,sizeof dirty); memset(swapped,0,sizeof swapped); memset(reserved,0,sizeof reserved);
     mach_vm_address_t address=0; mach_vm_size_t size=0; natural_t depth=0;
@@ -1390,6 +1428,7 @@ static void log_memory_kinds(void) {
         if (used>=sizeof line-80) break;
     }
     LOG("[native] memory kinds (dirty+compressed MB of reserved):%s\n",used ? line : " none past 64 MB");
+    os_unfair_lock_unlock(&walking);
 }
 static uint64_t guest_memory_size(uint64_t physical) {
     static uint64_t allowance; static dispatch_once_t once;
@@ -1414,7 +1453,7 @@ static uint64_t guest_memory_size(uint64_t physical) {
                 LOG("[native] memory: the app uses %llu MB of its %llu MB allowance, %zu MB left (anonymous %llu MB, compressed %llu MB, graphics %lld MB, mapped files %llu MB)\n",
                     (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(allowance>>20),nc_available_memory()>>20,
                     (unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
-                    (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
+                    (long long)((now.ledger_tag_graphics_footprint+now.ledger_tag_graphics_footprint_compressed)>>20),(unsigned long long)(now.external>>20));
                 log_memory_kinds();
                 log_heap_owners();
             });
