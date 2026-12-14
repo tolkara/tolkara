@@ -1,0 +1,153 @@
+diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
+index 3d09a3c..a08c6c9 100644
+--- a/dlls/ntdll/unix/signal_arm64.c
++++ b/dlls/ntdll/unix/signal_arm64.c
+@@ -1167,6 +1167,138 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
+ }
+ 
+ 
++#ifdef __APPLE__
++/***********************************************************************
++ *           handle_shared_data_read
++ *
++ * arm64 macOS has no memory below 4 GB, so KUSER_SHARED_DATA lives elsewhere
++ * (virtual_alloc_teb_block) and PE code asks for its address. A program that
++ * reads the page at its Windows address faults; with WINESHAREDDATAREADS=1 the
++ * load is carried out here from the page's real place. Loads only: the page is
++ * read-only for programs.
++ */
++static BOOL handle_shared_data_read( ucontext_t *context, const siginfo_t *siginfo )
++{
++    static int enabled = -1;
++    ULONG_PTR addr = (ULONG_PTR)siginfo->si_addr, offset = addr - 0x7ffe0000;
++    DWORD64 esr = get_fault_esr( context );
++    const BYTE *src;
++    DWORD insn;
++    unsigned int rt = 0, rt2 = 0, rn, size = 0, count = 1, i;
++    BOOL vector = FALSE, sign = FALSE, wide = TRUE, writeback = FALSE;
++    LONG64 wb = 0;
++
++    if (offset >= 0x1000 || (void *)user_shared_data == (void *)0x7ffe0000) return FALSE;
++    if ((esr >> 26) != 0x24 || (esr & 0x40)) return FALSE;  /* data abort from a read */
++    if (enabled < 0)
++    {
++        const char *env = getenv( "WINESHAREDDATAREADS" );
++        enabled = env && atoi( env );
++    }
++    if (!enabled || (PC_sig(context) & 3)) return FALSE;
++
++    insn = *(const DWORD *)PC_sig(context);
++    rt = insn & 31;
++    rn = (insn >> 5) & 31;
++    if ((insn & 0x3fff7c00) == 0x08df7c00 ||  /* ldar, ldlar: what an x86 load becomes under TSO emulation */
++        (insn & 0x3ffffc00) == 0x38bfc000)    /* ldapr */
++    {
++        size = 1u << (insn >> 30);
++        wide = size == 8;
++    }
++    else if ((insn & 0x3f200c00) == 0x19000000)  /* ldapur, ldapursb, ... */
++    {
++        unsigned int opc = (insn >> 22) & 3;
++        size = 1u << (insn >> 30);
++        if (!opc || (opc >= 2 && size == 8)) return FALSE;
++        sign = opc >= 2;
++        wide = opc == 2 || (opc == 1 && size == 8);
++    }
++    else if ((insn & 0x3a000000) == 0x38000000)  /* load/store register */
++    {
++        unsigned int opc = (insn >> 22) & 3;
++        size = 1u << (insn >> 30);
++        vector = (insn >> 26) & 1;
++        if (!(insn & 0x01000000))
++        {
++            if (insn & 0x00200000)
++            {
++                if ((insn & 0xc00) != 0x800) return FALSE;  /* atomics, pointer authentication */
++            }
++            else if (insn & 0x400)  /* post- or pre-indexed */
++            {
++                writeback = TRUE;
++                wb = ((LONG64)(insn >> 12) << 55) >> 55;
++            }
++        }
++        if (vector)
++        {
++            if (opc == 3 && size == 1) size = 16;
++            else if (opc != 1) return FALSE;
++        }
++        else
++        {
++            if (!opc) return FALSE;  /* store */
++            if (opc >= 2 && size == 8) { PC_sig(context) += 4; return TRUE; }  /* prefetch */
++            sign = opc >= 2;
++            wide = opc == 2 || (opc == 1 && size == 8);
++        }
++    }
++    else if ((insn & 0x3a400000) == 0x28400000 && (insn & 0x01800000))  /* load pair */
++    {
++        unsigned int opc = insn >> 30;
++        vector = (insn >> 26) & 1;
++        rt2 = (insn >> 10) & 31;
++        count = 2;
++        if (vector) { if (opc == 3) return FALSE; size = 4u << opc; }
++        else
++        {
++            if (opc == 3) return FALSE;
++            size = opc == 2 ? 8 : 4;
++            sign = opc == 1;
++            wide = opc != 0;
++        }
++        if (insn & 0x00800000)
++        {
++            writeback = TRUE;
++            wb = (((LONG64)(insn >> 15) << 57) >> 57) * size;
++        }
++    }
++    else return FALSE;
++
++    if (offset + size * count > 0x1000) return FALSE;
++    src = (const BYTE *)user_shared_data + offset;
++    for (i = 0; i < count; i++, src += size)
++    {
++        unsigned int reg = i ? rt2 : rt;
++        if (vector)
++        {
++            __uint128_t value = 0;
++            memcpy( &value, src, size );
++            context->uc_mcontext->__ns.__v[reg] = value;
++        }
++        else
++        {
++            DWORD64 value = 0;
++            memcpy( &value, src, size );
++            if (sign && size < 8) value = (DWORD64)(((LONG64)value << (64 - 8 * size)) >> (64 - 8 * size));
++            if (!wide) value = (DWORD)value;
++            if (reg != 31) REGn_sig( reg, context ) = value;
++        }
++    }
++    if (writeback)
++    {
++        if (rn == 31) SP_sig(context) += wb;
++        else if (rn == 29) FP_sig(context) += wb;
++        else if (rn == 30) LR_sig(context) += wb;
++        else REGn_sig( rn, context ) += wb;
++    }
++    PC_sig(context) += 4;
++    return TRUE;
++}
++#endif
++
++
+ /**********************************************************************
+  *		segv_handler
+  *
+@@ -1183,6 +1315,9 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+     else if (esr & 0x40) rec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
+     else rec.ExceptionInformation[0] = EXCEPTION_READ_FAULT;
+     rec.ExceptionInformation[1] = (ULONG_PTR)siginfo->si_addr;
++#ifdef __APPLE__
++    if (handle_shared_data_read( context, siginfo )) return;
++#endif
+ #ifdef HAVE_JIT_POOL
+     switch (virtual_handle_jit_fault( rec.ExceptionInformation[0], siginfo->si_addr ))
+     {

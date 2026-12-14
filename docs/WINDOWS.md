@@ -709,3 +709,17 @@ Ordered so that each layer is proven before the next depends on it.
 - A native alternative exists for this particular game: VCMI, an open-source
   reimplementation of the Heroes III engine with an iPadOS build. It cannot
   run HotA's own code, which is why this profile runs the real program.
+
+## Reads of the shared-data page at its Windows address (2026-12-14)
+
+Path of Exile 2's Windows client reads `KUSER_SHARED_DATA` at `0x7ffe0000`
+directly (first fault: a read of `0x7ffe0308`), which the relocated page above
+cannot serve. `tools/wine-patches/shared-data-reads.patch` adds
+`handle_shared_data_read` to the arm64 `segv_handler`: for a read data abort
+inside that page it carries out the faulting load (register loads, load pairs,
+and the `ldar`/`ldapr` forms FEX emits for x86 loads) from the page's real
+place and resumes after it. Opt-in per profile with `WINESHAREDDATAREADS=1`;
+the user extended the memory-emulation exception to this case (`AGENTS.md`).
+`testguest/windows/shared_data_probe.c` covers it: with the variable set its
+direct read returns `TickCount.LowPart`, without it the read still faults.
+Each such read costs one signal.
