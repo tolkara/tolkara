@@ -1,0 +1,84 @@
+diff --git a/dlls/winevulkan/vulkan.c b/dlls/winevulkan/vulkan.c
+index ac93931..c19647d 100644
+--- a/dlls/winevulkan/vulkan.c
++++ b/dlls/winevulkan/vulkan.c
+@@ -898,6 +898,34 @@ VkResult wine_vkCreateDevice(VkPhysicalDevice client_physical_device, const VkDe
+ 
+     init_conversion_context(&ctx);
+     res = wine_vk_device_convert_create_info(client_physical_device, &ctx, create_info, &create_info_host);
++    if (res == VK_SUCCESS)
++    {
++        /* Metal has no geometry shaders, and some programs ask for the feature
++         * without checking for it or using it. With WINEVULKANNOGEOMETRYSHADER=1
++         * the request is dropped instead of failing device creation; a pipeline
++         * with a geometry stage still fails at the host. */
++        static int drop = -1;
++        if (drop < 0) { const char *env = getenv( "WINEVULKANNOGEOMETRYSHADER" ); drop = env && atoi( env ); }
++        if (drop)
++        {
++            static VkPhysicalDeviceFeatures features_copy;
++            const VkBaseInStructure *in;
++            if (create_info_host.pEnabledFeatures && create_info_host.pEnabledFeatures->geometryShader)
++            {
++                features_copy = *create_info_host.pEnabledFeatures;
++                features_copy.geometryShader = VK_FALSE;
++                create_info_host.pEnabledFeatures = &features_copy;
++                ERR( "dropping the geometryShader request\n" );
++            }
++            for (in = create_info_host.pNext; in; in = in->pNext)
++                if (in->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 &&
++                    ((VkPhysicalDeviceFeatures2 *)in)->features.geometryShader)
++                {
++                    ((VkPhysicalDeviceFeatures2 *)in)->features.geometryShader = VK_FALSE;
++                    ERR( "dropping the geometryShader request\n" );
++                }
++        }
++    }
+     if (res == VK_SUCCESS)
+         res = instance->p_vkCreateDevice(physical_device->host.physical_device, &create_info_host,
+                                                NULL /* allocator */, &host_device);
+diff --git a/dlls/winevulkan/vulkan_thunks.c b/dlls/winevulkan/vulkan_thunks.c
+index e3bbb83..6e02b37 100644
+--- a/dlls/winevulkan/vulkan_thunks.c
++++ b/dlls/winevulkan/vulkan_thunks.c
+@@ -54886,6 +54886,16 @@ static NTSTATUS thunk32_vkGetPhysicalDevicePresentRectanglesKHR(void *args)
+     return STATUS_SUCCESS;
+ }
+ 
++/* Tolkara: MoltenVK reports every Apple GPU as integrated. A program that then
++ * puts all its images in host-visible memory cannot create depth images, which
++ * Metal keeps private. WINEVULKANDEVICETYPE=discrete reports a discrete GPU. */
++static int tolkara_discrete_device(void)
++{
++    static int discrete = -1;
++    if (discrete < 0) { const char *env = getenv( "WINEVULKANDEVICETYPE" ); discrete = env && !strcmp( env, "discrete" ); }
++    return discrete;
++}
++
+ #ifdef _WIN64
+ static NTSTATUS thunk64_vkGetPhysicalDeviceProperties(void *args)
+ {
+@@ -54894,6 +54904,7 @@ static NTSTATUS thunk64_vkGetPhysicalDeviceProperties(void *args)
+     TRACE("%p, %p\n", params->physicalDevice, params->pProperties);
+ 
+     vulkan_physical_device_from_handle(params->physicalDevice)->instance->p_vkGetPhysicalDeviceProperties(vulkan_physical_device_from_handle(params->physicalDevice)->host.physical_device, params->pProperties);
++    if (tolkara_discrete_device()) params->pProperties->deviceType = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+     return STATUS_SUCCESS;
+ }
+ #endif /* _WIN64 */
+@@ -54922,6 +54933,7 @@ static NTSTATUS thunk64_vkGetPhysicalDeviceProperties2(void *args)
+     TRACE("%p, %p\n", params->physicalDevice, params->pProperties);
+ 
+     vulkan_physical_device_from_handle(params->physicalDevice)->instance->p_vkGetPhysicalDeviceProperties2(vulkan_physical_device_from_handle(params->physicalDevice)->host.physical_device, params->pProperties);
++    if (tolkara_discrete_device()) params->pProperties->properties.deviceType = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+     return STATUS_SUCCESS;
+ }
+ #endif /* _WIN64 */
+@@ -54955,6 +54967,7 @@ static NTSTATUS thunk64_vkGetPhysicalDeviceProperties2KHR(void *args)
+     TRACE("%p, %p\n", params->physicalDevice, params->pProperties);
+ 
+     vulkan_physical_device_from_handle(params->physicalDevice)->instance->p_vkGetPhysicalDeviceProperties2KHR(vulkan_physical_device_from_handle(params->physicalDevice)->host.physical_device, params->pProperties);
++    if (tolkara_discrete_device()) params->pProperties->properties.deviceType = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+     return STATUS_SUCCESS;
+ }
+ #endif /* _WIN64 */
