@@ -1,5 +1,4 @@
 #import <Foundation/Foundation.h>
-#include <mach/mach_vm.h>
 #include "NativeGuest.h"
 #include "DebuggerArena.h"
 #include "HostDiagnostics.h"
@@ -1210,6 +1209,8 @@ static int guest_clock_gettime(clockid_t clock,struct timespec *time) {
 // physical memory.
 // What the app's memory is, by the kind the system files each region under:
 // dirty and compressed megabytes of the largest kinds. Reads region tables only.
+// iOS's SDK withholds mach_vm.h; the call itself is in the system library.
+extern kern_return_t mach_vm_region_recurse(vm_map_t, mach_vm_address_t *, mach_vm_size_t *, natural_t *, vm_region_recurse_info_t, mach_msg_type_number_t *);
 static void log_memory_kinds(void) {
     enum { KINDS=256 };
     static uint64_t dirty[KINDS], swapped[KINDS], reserved[KINDS];
