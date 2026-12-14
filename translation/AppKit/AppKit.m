@@ -1249,6 +1249,14 @@ static void logLayer(CALayer *layer,unsigned depth) {
         AKHostViewController *vc = [AKHostViewController new];
         _uiWindow.rootViewController = vc;
         [vc loadViewIfNeeded];
+        // The scene's size, laid out before the guest first sees its view:
+        // UIScreen's bounds are not the scene's on every device (a folding
+        // iPhone reports another size), and an application that sizes its
+        // rendering from the first size keeps it, with bars around the picture.
+        if (NSThread.isMainThread && !CGRectIsEmpty(_uiWindow.bounds)) {
+            vc.view.frame = _uiWindow.bounds;
+            [vc.view layoutIfNeeded];
+        }
         _host = vc.host; _host.nsWindow = self;
         [self ak_applyWindowAppearance];
         if (_contentView) { [self ak_attach]; [_contentView ak_geometryChanged]; }
