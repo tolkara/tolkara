@@ -1323,7 +1323,14 @@ static void heap_owners_install(void) {
     static dispatch_source_t timer;
     timer=dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER,0,0,dispatch_get_global_queue(QOS_CLASS_UTILITY,0));
     dispatch_source_set_timer(timer,dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC),15*NSEC_PER_SEC,NSEC_PER_SEC);
-    dispatch_source_set_event_handler(timer,^{ log_memory_kinds(); log_heap_owners(); });
+    dispatch_source_set_event_handler(timer,^{
+        task_vm_info_data_t now={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+        if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)==KERN_SUCCESS)
+            LOG("[native] memory now: %llu MB (anonymous %llu MB, compressed %llu MB, graphics %lld MB, mapped files %llu MB)\n",
+                (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
+                (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
+        log_memory_kinds(); log_heap_owners();
+    });
     dispatch_resume(timer);
 }
 static void log_heap_owners(void) {
