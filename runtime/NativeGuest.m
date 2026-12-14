@@ -1235,7 +1235,7 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
     void *frames[20]; int count=backtrace(frames,20);
     *image=0; *behind=3;
     bool direct=false;
-    for (int i=2;i<count;i++) {
+    for (int i=0;i<count;i++) {
         uintptr_t pc=(uintptr_t)frames[i];
         size_t slot=0;
         if (library_in_slots(pc,&slot)) { if (!direct) { *image=(uint8_t)heap_image_slot("carried library"); direct=true; } *behind=1; return; }
@@ -1246,6 +1246,7 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
         // The allocator's own callers say nothing about the owner.
         if (!direct && (!strcmp(leaf,"libsystem_malloc.dylib") || !strcmp(leaf,"libc++abi.dylib") || !strcmp(leaf,"libc++.1.dylib") ||
                         !strcmp(leaf,"libsystem_c.dylib") || !strcmp(leaf,"libobjc.A.dylib") || !strcmp(leaf,"libsystem_blocks.dylib"))) continue;
+        if (info.dli_sname && !strncmp(info.dli_sname,"heap_",5)) continue;   // this record itself
         bool ours=strstr(info.dli_fname,".app/")!=NULL;   // the host app, whatever its name; the system's images are not in one
         // Tolkara's own code is named by function: which of its doors the block came through.
         if (!direct) {
