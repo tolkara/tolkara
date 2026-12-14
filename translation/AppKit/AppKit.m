@@ -1288,7 +1288,18 @@ static void logLayer(CALayer *layer,unsigned depth) {
     [_uiWindow makeKeyAndVisible];
     // A window that becomes key after another guest window was up keeps the
     // status bar of the moment unless UIKit is asked to look again.
-    [_uiWindow.rootViewController setNeedsStatusBarAppearanceUpdate];
+    {
+        // Wine shows its windows from its own threads and more than once; UIKit
+        // takes a status bar request only on the main thread, so ask there too,
+        // again once the window has settled.
+        UIViewController *controller=_uiWindow.rootViewController;
+        static unsigned logged; if(logged<4) { logged++; AKLog(@"window shown on main thread=%d",NSThread.isMainThread); }
+        dispatch_async(dispatch_get_main_queue(), ^{ [controller setNeedsStatusBarAppearanceUpdate]; });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [controller setNeedsStatusBarAppearanceUpdate];
+            AKLog(@"status bar after show hidden=%d",controller.view.window.windowScene.statusBarManager.statusBarHidden);
+        });
+    }
     coverLauncher(_uiWindow);
     [_host cursorChanged:nil];
     [self ak_windowShown];
