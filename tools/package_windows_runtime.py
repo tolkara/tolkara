@@ -38,7 +38,8 @@ WINDOWS = ('lib/wine/aarch64-windows', 'lib/wine/i386-windows')
 # GnuTLS for bcrypt, crypt32 and schannel with what it links, and FreeType.
 LIBRARIES = {'libgnutls.30.dylib', 'libnettle.9.dylib', 'libhogweed.7.dylib', 'libgmp.10.dylib',
              'libidn2.0.dylib', 'libunistring.5.dylib', 'libtasn1.6.dylib', 'libp11-kit.0.dylib',
-             'libintl.8.dylib', 'libfreetype.6.dylib', 'libpng16.16.dylib'}
+             'libintl.8.dylib', 'libfreetype.6.dylib', 'libpng16.16.dylib',
+             'libbrotlidec.1.dylib', 'libbrotlicommon.1.dylib'}
 DEVICE_USER = 'mobile'
 FONTS = {'tahoma.ttf': 'Tahoma (TrueType)', 'tahomabd.ttf': 'Tahoma Bold (TrueType)'}
 FONT_KEYS = {'system.reg': ('Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Fonts',
