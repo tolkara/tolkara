@@ -1,0 +1,42 @@
+{
+  "id": "path-of-exile-2-windows",
+  "name": "Path of Exile 2 (Windows)",
+  "workingDirectory": "Path of Exile 2 Windows/prefix/drive_c/Games/Path of Exile 2",
+  "runtime": "Path of Exile 2 Windows/Wine",
+  "executable": "lib/wine/aarch64-unix/wine",
+  "arguments": [
+    "PathOfExile.exe"
+  ],
+  "libraries": [
+    "lib/wine/aarch64-unix/ntdll.so",
+    "bin/wineserver.so",
+    "lib/wine/aarch64-unix/win32u.so",
+    "lib/wine/aarch64-unix/winemac.so",
+    "lib/wine/aarch64-unix/winecoreaudio.so",
+    "lib/wine/aarch64-unix/ws2_32.so",
+    "lib/wine/aarch64-unix/opengl32.so",
+    "lib/wine/aarch64-unix/winevulkan.so",
+    "lib/wine/aarch64-unix/bcrypt.so",
+    "lib/wine/aarch64-unix/crypt32.so",
+    "lib/wine/aarch64-unix/secur32.so",
+    "lib/wine/aarch64-unix/kerberos.so",
+    "lib/wine/aarch64-unix/msv1_0.so",
+    "lib/wine/aarch64-unix/netapi32.so",
+    "lib/wine/aarch64-unix/dnsapi.so",
+    "lib/libfreetype.6.dylib"
+  ],
+  "codePool": 496,
+  "environment": {
+    "WINEPREFIX": "${Documents}/Path of Exile 2 Windows/prefix",
+    "WINESINGLEPROCESS": "1",
+    "WINEJITPOOL": "${CodePool}",
+    "FEX_MAXCODEBUFFERSIZE": "128",
+    "FEX_DISABLEL2CACHE": "1",
+    "WINE_VIRTUAL_RESERVE_MB": "4096",
+    "WINEDEBUG": "err+all,fixme-all",
+    "WINEDLLOVERRIDES": "d3d11,d3d10core=n,b;mscoree,mshtml=",
+    "WINE_D3D_CONFIG": "renderer=vulkan"
+  },
+  "tested": "Untested: a first trial of GGG's standalone Windows x86-64 client on the iPad Pro M5.",
+  "notes": "Experimental. The Windows client from GGG's own installer with the Wine and FEX runtime; copied with the game workspace's tools/install-windows.py. The macOS client (path-of-exile-2) starts on the iPad but its sign-in is refused and it has no controller input."
+}
