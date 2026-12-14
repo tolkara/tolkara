@@ -1286,6 +1286,9 @@ static void logLayer(CALayer *layer,unsigned depth) {
     if (![self ak_prepareWindow]) return;
     [self ak_order:1 relativeTo:0];
     [_uiWindow makeKeyAndVisible];
+    // A window that becomes key after another guest window was up keeps the
+    // status bar of the moment unless UIKit is asked to look again.
+    [_uiWindow.rootViewController setNeedsStatusBarAppearanceUpdate];
     coverLauncher(_uiWindow);
     [_host cursorChanged:nil];
     [self ak_windowShown];
@@ -1304,6 +1307,7 @@ static void logLayer(CALayer *layer,unsigned depth) {
 }
 - (void)ak_logLayers {
     AKLog(@"window diagnostic visible=%d key=%d scene=%ld view=%p viewLayer=%p",self.visible,self.keyWindow,(long)_uiWindow.windowScene.activationState,_contentView,_contentView.layer);
+    AKLog(@"status bar hidden=%d frame=%@",_uiWindow.windowScene.statusBarManager.statusBarHidden,NSStringFromCGRect(_uiWindow.windowScene.statusBarManager.statusBarFrame));
     for(UIWindow *window in _uiWindow.windowScene.windows) AKLog(@"UIKit window %@ hidden=%d key=%d level=%g root=%@",window,window.hidden,window.keyWindow,window.windowLevel,window.rootViewController);
     logLayer(_uiWindow.layer,0);
 }
