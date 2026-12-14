@@ -1220,7 +1220,8 @@ static os_unfair_lock heap_lock=OS_UNFAIR_LOCK_INIT;
 static const char *heap_image_names[HEAP_IMAGES];
 static int64_t heap_image_bytes[HEAP_IMAGES], heap_behind_bytes[HEAP_BEHIND], heap_untracked;
 static const char *const heap_behind_names[HEAP_BEHIND]={"the application","its carried libraries","Tolkara","system only"};
-static _Thread_local bool heap_busy;
+// A pthread key, not a thread-local variable: the first use of one of those allocates.
+static pthread_key_t heap_busy_key;
 static bool heap_sampled(uintptr_t block) { return block && ((block>>4)*0x9E3779B97F4A7C15ull)>>60==0; }
 static unsigned heap_image_slot(const char *name) {
     for (unsigned i=1;i<HEAP_IMAGES;i++) {
@@ -1279,14 +1280,14 @@ static void heap_remove(uintptr_t block) {
 }
 static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip) {
     (void)skip; (void)arg1;
-    if (heap_busy) return;
+    if (pthread_getspecific(heap_busy_key)) return;
     bool allocates=type&2, releases=type&4;
     uintptr_t released=releases ? arg2 : 0, made=allocates ? result : 0;
     if (!heap_sampled(released) && !heap_sampled(made)) return;
-    heap_busy=true;
+    pthread_setspecific(heap_busy_key,(void *)1);
     if (heap_sampled(released)) heap_remove(released);
     if (heap_sampled(made)) heap_add(made);
-    heap_busy=false;
+    pthread_setspecific(heap_busy_key,NULL);
     (void)arg3;
 }
 static void log_memory_kinds(void);
@@ -1296,6 +1297,7 @@ static void heap_owners_install(void) {
     if (!wanted || strcmp(wanted,"1") || heap_samples) return;
     heap_samples=mmap(NULL,HEAP_SLOTS*sizeof *heap_samples,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANON,-1,0);
     if (heap_samples==MAP_FAILED) { heap_samples=NULL; return; }
+    if (pthread_key_create(&heap_busy_key,NULL)) { munmap(heap_samples,HEAP_SLOTS*sizeof *heap_samples); heap_samples=NULL; return; }
     heap_image_names[0]="others";
     malloc_logger=heap_logger;
     LOG("[native] heap owners: following one malloc block in sixteen from here on\n");
