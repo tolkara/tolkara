@@ -2755,6 +2755,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
             }
         }
     LOG("[native] unwind metadata registered for executable and %zu libraries\n", carried.count);
+    { extern void ng_install_terminate_report(void); ng_install_terminate_report(); }
     {
         // The application's own global operator new and delete serve the
         // system's libraries too, as dyld arranges on macOS (GuestOperatorNew.c).
