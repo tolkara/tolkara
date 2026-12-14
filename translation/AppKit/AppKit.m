@@ -1054,12 +1054,18 @@ static BOOL coversLauncher(void) {
 // bounds are another size on a folding iPhone, and an application that asks
 // for its display first keeps the answer.
 static __weak UIWindowScene *notedScene;
+static CGRect sceneBoundsBeforeWindow(void);
 static CGRect sceneBoundsBeforeWindow(void) {
     static CGRect known; static BOOL have;
-    // Another thread gets what the main thread last found.
+    // Another thread gets what the main thread found, and waits a moment for
+    // it the first time: UIKit answers only there.
     if (!NSThread.isMainThread) {
         @synchronized (AKHostView.class) { if (have) return known; }
-        static BOOL said; if (!said) { said = YES; AKLog(@"display asked before the first window and before the scene's size is known: UIScreen's bounds"); }
+        dispatch_semaphore_t found = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{ (void)sceneBoundsBeforeWindow(); dispatch_semaphore_signal(found); });
+        dispatch_semaphore_wait(found, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+        @synchronized (AKHostView.class) { if (have) return known; }
+        AKLog(@"display asked before the first window and the scene's size is not known: UIScreen's bounds");
         return UIScreen.mainScreen.bounds;
     }
     UIWindowScene *scene = notedScene;
