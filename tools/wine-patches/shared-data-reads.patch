@@ -1,8 +1,8 @@
 diff --git a/dlls/ntdll/unix/signal_arm64.c b/dlls/ntdll/unix/signal_arm64.c
-index 3d09a3c..a08c6c9 100644
+index 3d09a3c..d0d51fb 100644
 --- a/dlls/ntdll/unix/signal_arm64.c
 +++ b/dlls/ntdll/unix/signal_arm64.c
-@@ -1167,6 +1167,138 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
+@@ -1167,6 +1167,153 @@ static BOOL handle_syscall_fault( ucontext_t *context, EXCEPTION_RECORD *rec )
  }
  
  
@@ -107,6 +107,21 @@ index 3d09a3c..a08c6c9 100644
 +
 +    if (offset + size * count > 0x1000) return FALSE;
 +    src = (const BYTE *)user_shared_data + offset;
++    {
++        /* With WINESHAREDDATAREADS=2: how often this happens, and where in the page. */
++        static LONG reads, first_tick;
++        if (enabled > 1)
++        {
++            LONG n = InterlockedIncrement( &reads );
++            if (!(n & 0xffff))
++            {
++                LONG now = *(const LONG *)((const BYTE *)user_shared_data + 0x320);  /* TickCount.LowPart */
++                fprintf( stderr, "shared-data reads %d, last 65536 in %d ms, offset %lx pc %lx\n",
++                         (int)n, (int)(now - first_tick), (unsigned long)offset, (unsigned long)PC_sig(context) );
++                first_tick = now;
++            }
++        }
++    }
 +    for (i = 0; i < count; i++, src += size)
 +    {
 +        unsigned int reg = i ? rt2 : rt;
@@ -141,7 +156,7 @@ index 3d09a3c..a08c6c9 100644
  /**********************************************************************
   *		segv_handler
   *
-@@ -1183,6 +1315,9 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
+@@ -1183,6 +1330,9 @@ static void segv_handler( int signal, siginfo_t *siginfo, void *sigcontext )
      else if (esr & 0x40) rec.ExceptionInformation[0] = EXCEPTION_WRITE_FAULT;
      else rec.ExceptionInformation[0] = EXCEPTION_READ_FAULT;
      rec.ExceptionInformation[1] = (ULONG_PTR)siginfo->si_addr;
