@@ -983,10 +983,40 @@ extern int proc_pidfdinfo(int,int,int,void *,int);
 #include <sys/resource.h>
 #include <sys/times.h>
 #include <mach/mach_host.h>
-static int trace_proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int size) {
-    int result=proc_pidinfo(pid,flavor,arg,buffer,size);
-    LOG("[native] [t%u] proc_pidinfo(pid %s,flavor %d) -> %d errno=%d\n",trace_tid(),pid==getpid()?"self":"other",flavor,result,result>0?0:errno);
-    return result;
+// "Where is this process's executable?" has several doors on a Mac. Each one
+// answers with the application's own executable, as _NSGetExecutablePath does
+// here: a program that reads its own file (to check or fingerprint itself)
+// must find itself, not the host. Seen: Path of Exile 2 opened the host's
+// executable at its login screen and was then refused as an outdated client.
+static int guest_proc_pidinfo(int pid,int flavor,uint64_t arg,void *buffer,int size) {
+    int result=proc_pidinfo(pid,flavor,arg,buffer,size), code=errno;
+    bool self=pid==getpid();
+    if (self && flavor==11 /* PROC_PIDPATHINFO */ && buffer && size>0) {
+        size_t length=strlen(guest.path);
+        if ((size_t)size>length) {
+            memset(buffer,0,(size_t)size); memcpy(buffer,guest.path,length);
+            if (result<=0) result=size;
+        }
+        if (trace_guest) log_once("[native] [t%u] proc_pidinfo(self, path) -> the application's executable\n",trace_tid());
+        errno=code; return result;
+    }
+    if (trace_guest) LOG("[native] [t%u] proc_pidinfo(pid %s,flavor %d) -> %d errno=%d\n",trace_tid(),self?"self":"other",flavor,result,result>0?0:code);
+    errno=code; return result;
+}
+static int guest_proc_pidpath(int pid,void *buffer,uint32_t size) {
+    extern int proc_pidpath(int,void *,uint32_t);
+    if (pid!=getpid()) return proc_pidpath(pid,buffer,size);
+    size_t length=strlen(guest.path);
+    if (!buffer || size<=length) { errno=ENOMEM; return 0; }
+    memcpy(buffer,guest.path,length+1);
+    if (trace_guest) log_once("[native] [t%u] proc_pidpath(self) -> the application's executable\n",trace_tid());
+    return (int)length;
+}
+static const char *guest_image_name(uint32_t index) {
+    extern const char *_dyld_get_image_name(uint32_t);
+    if (index) return _dyld_get_image_name(index);
+    if (trace_guest) log_once("[native] [t%u] _dyld_get_image_name(0) -> the application's executable\n",trace_tid());
+    return guest.path;
 }
 // "Which processes have this file open?" An iPad app may not ask about other
 // processes and is refused outright, where a Mac lists at least the asker when
@@ -1244,10 +1274,11 @@ static void *hook(const char *name) {
         HOOK("shutdown",guest_shutdown); HOOK("poll",guest_poll);
         HOOK("sendto",guest_sendto); HOOK("recvfrom",guest_recvfrom);
         HOOK("gethostname",guest_gethostname); HOOK("task_info",guest_task_info);
-        HOOK("proc_pidinfo",trace_proc_pidinfo); HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
+        HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
         HOOK("host_statistics",trace_host_statistics); HOOK("getxattr",trace_getxattr); HOOK("getrlimit",trace_getrlimit);
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
+    HOOK("proc_pidinfo",guest_proc_pidinfo); HOOK("proc_pidpath",guest_proc_pidpath); HOOK("_dyld_get_image_name",guest_image_name);
     HOOK("proc_listpidspath",guest_proc_listpidspath);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
     if (gv_enabled(&vm_budget) || gsv_enabled()) HOOK("madvise",guest_madvise);
