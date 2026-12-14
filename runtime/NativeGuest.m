@@ -835,7 +835,20 @@ static void *guest_mmap(void *address, size_t size, int prot, int flags, int fd,
             log_once("[native] reservation of %zu MB downsized to %zu MB (TOLKARA_VM_BUDGET_MB)\n",size>>20,granted>>20);
         errno=code;
     } else result=gv_map(&vm_budget,address,size,prot,flags,fd,offset);
-    if(trace_memory_operations() || result==MAP_FAILED) LOG("[native] mmap -> %p errno=%d\n",result,result==MAP_FAILED?errno:0);
+    if(trace_memory_operations()) LOG("[native] mmap -> %p errno=%d\n",result,result==MAP_FAILED?errno:0);
+    else if(result==MAP_FAILED) {
+        // What was asked, for the first failures: a bad descriptor here usually
+        // means an open failed just before (the count of open files says why).
+        int code=errno; static atomic_uint failures;
+        if (atomic_fetch_add(&failures,1)<12) {
+            int open_files=0; for (int f=0, limit=getdtablesize(); f<limit; f++) if (fcntl(f,F_GETFD)!=-1) open_files++;
+            struct rlimit files={0}; getrlimit(RLIMIT_NOFILE,&files);
+            char where[256]; describe_caller(__builtin_return_address(0),where,sizeof where);
+            LOG("[native] mmap(%zu bytes, prot %d, flags %#x, fd %d) failed errno=%d from %s; open files %d of %llu\n",
+                size,prot,flags,fd,code,where,open_files,(unsigned long long)files.rlim_cur);
+        }
+        errno=code;
+    }
     // Out of address space: what the process has, for the first few (several
     // runtime processes share this one; docs/MULTIPROCESS.md).
     if (result==MAP_FAILED && errno==ENOMEM && atomic_fetch_add(&space_reports,1)<3) {
@@ -1054,6 +1067,26 @@ static ssize_t trace_getxattr(const char *path,const char *name,void *value,size
     ssize_t result=getxattr(path,name,value,size,position,options);
     log_once("[native] [t%u] getxattr(%s) -> %zd errno=%d\n",trace_tid(),name?name:"(null)",result,result<0?errno:0);
     return result;
+}
+// A Mac lets a process raise its open-file limit to the per-process maximum.
+// Report what the application asks and gets; if an iPad refuses the figure,
+// grant the most it allows instead of leaving the low default.
+static int guest_setrlimit(int resource,const struct rlimit *limit) {
+    int result=setrlimit(resource,limit), code=errno;
+    if (resource==RLIMIT_NOFILE && limit) {
+        struct rlimit now={0};
+        if (result) {
+            getrlimit(RLIMIT_NOFILE,&now);
+            struct rlimit most=now; int maximum=0; size_t length=sizeof maximum;
+            if (!sysctlbyname("kern.maxfilesperproc",&maximum,&length,NULL,0) && maximum>0) most.rlim_cur=(rlim_t)maximum;
+            if (most.rlim_cur>now.rlim_max) most.rlim_cur=now.rlim_max;
+            if (limit->rlim_cur<most.rlim_cur) most.rlim_cur=limit->rlim_cur;
+            if (most.rlim_cur>now.rlim_cur && !setrlimit(RLIMIT_NOFILE,&most)) result=0;
+        }
+        getrlimit(RLIMIT_NOFILE,&now);
+        LOG("[native] open-file limit: asked %llu, now %llu (result %d errno=%d)\n",(unsigned long long)limit->rlim_cur,(unsigned long long)now.rlim_cur,result,result?code:0);
+    }
+    errno=code; return result;
 }
 static int trace_getrlimit(int resource,struct rlimit *limit) {
     int result=getrlimit(resource,limit);
@@ -1280,6 +1313,7 @@ static void *hook(const char *name) {
         HOOK("host_statistics",trace_host_statistics); HOOK("getxattr",trace_getxattr); HOOK("getrlimit",trace_getrlimit);
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
     HOOK("uname",guest_uname);
+    HOOK("setrlimit",guest_setrlimit);
     HOOK("proc_pidinfo",guest_proc_pidinfo); HOOK("proc_pidpath",guest_proc_pidpath); HOOK("_dyld_get_image_name",guest_image_name);
     HOOK("proc_listpidspath",guest_proc_listpidspath);
     HOOK("mmap",guest_mmap); HOOK("mprotect",guest_mprotect); HOOK("munmap",guest_munmap);
