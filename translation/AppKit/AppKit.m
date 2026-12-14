@@ -1049,6 +1049,31 @@ static BOOL coversLauncher(void) {
     });
     return enabled;
 }
+// The display the guest is told before it has a window: the scene's size less
+// the on-screen controls' columns, as the window will be laid out. UIScreen's
+// bounds are another size on a folding iPhone, and an application that asks
+// for its display first keeps the answer.
+static CGRect sceneBoundsBeforeWindow(void) {
+    static CGRect known; static BOOL have;
+    @synchronized (AKHostView.class) { if (have) return known; }
+    if (!NSThread.isMainThread) return UIScreen.mainScreen.bounds;
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+        if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
+    UIWindow *window = scene.keyWindow ?: scene.windows.firstObject;
+    if (!window || CGRectIsEmpty(window.bounds)) return UIScreen.mainScreen.bounds;
+    CGRect bounds = window.bounds;
+    if (AKTouchControls.enabled) {
+        NSUInteger regions;
+        AKTouchLayout layout = AKTouchLayoutFor(bounds.size, window.safeAreaInsets, [AKHostView touchControlsStripIn:window regions:&regions]);
+        bounds = (CGRect){CGPointZero, layout.game.size};
+    }
+    AKLog(@"display before the first window: %.0fx%.0f (UIScreen %.0fx%.0f)", bounds.size.width, bounds.size.height,
+          UIScreen.mainScreen.bounds.size.width, UIScreen.mainScreen.bounds.size.height);
+    @synchronized (AKHostView.class) { known = bounds; have = YES; }
+    return bounds;
+}
+__attribute__((constructor)) static void registerSceneBounds(void) { AKScreenSetBoundsBeforeWindow(sceneBoundsBeforeWindow); }
 static void coverLauncher(UIWindow *guest) {
     if (!coversLauncher()) return;
     [guestUIWindows addObject:guest];

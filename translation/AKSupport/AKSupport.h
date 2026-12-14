@@ -55,6 +55,10 @@ bool AKScreenGameSize(double *width, double *height);
 // reports UIKit's whole scale instead, and the system resamples.
 double AKBackingScale(double scale, double nativeScale);
 void AKScreenSetGameSize(double width, double height);
+// The display before the guest has a window: what the registered source says
+// (AppKit.m: the scene, less the on-screen controls), else the fallback.
+CGRect AKScreenBoundsBeforeWindow(CGRect fallback);
+void AKScreenSetBoundsBeforeWindow(CGRect (*source)(void));
 
 // Native callbacks can outlive the guest pthread that registered them. The
 // runtime supplies ownership; adapters gate entry and count callbacks already
