@@ -1260,11 +1260,13 @@ static void *hook(const char *name) {
     HOOK("dlopen",guest_dlopen); HOOK("dlclose",guest_dlclose); HOOK("dlerror",guest_dlerror);
     HOOK("system",guest_system); HOOK("popen",guest_popen); HOOK("posix_spawn",guest_posix_spawn);
     HOOK("exit",guest_exit); HOOK("_exit",guest_quick_exit); HOOK("_Exit",guest_quick_exit); HOOK("abort",guest_abort);
+    // Always: an open of the host executable must reach the application's own
+    // (own_executable), in every launch and not only a traced one.
+    HOOK("open",guest_open); HOOK("fopen",guest_fopen); HOOK("fopen$DARWIN_EXTSN",guest_fopen_extsn);
     if (trace_guest || case_insensitive_files || gsv_enabled()) {
-        HOOK("open",guest_open); HOOK("openat",guest_openat); HOOK("stat",guest_stat); HOOK("lstat",guest_lstat);
+        HOOK("openat",guest_openat); HOOK("stat",guest_stat); HOOK("lstat",guest_lstat);
         HOOK("fstatat",guest_fstatat);
         HOOK("access",guest_access); HOOK("opendir",guest_opendir);
-        HOOK("fopen",guest_fopen); HOOK("fopen$DARWIN_EXTSN",guest_fopen_extsn);
         HOOK("realpath",guest_realpath); HOOK("realpath$DARWIN_EXTSN",guest_realpath_extsn);
         if (trace_guest) HOOK("readdir",guest_readdir);
     }
@@ -1585,6 +1587,7 @@ static const char *own_executable(const char *path, int flags, void *caller) {
     if (!realpath(path,real) || strcmp(real,host)) return path;
     if (trace_guest) { char where[512]; describe_caller(caller,where,sizeof where);
         log_once("[native] [t%u] open of the host executable from %s: the application's executable instead\n",trace_tid(),where); }
+    else { static _Atomic bool said; if (!atomic_exchange(&said,true)) LOG("[native] open of the host executable: the application's executable instead\n"); }
     return guest.path;
 }
 static int guest_open(const char *path, int flags, ...) {
