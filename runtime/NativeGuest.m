@@ -50,6 +50,8 @@ static NativeCodeMemory local_quarantine;
 #include <poll.h>
 #include <sys/socket.h>
 #include <sys/sysctl.h>
+#include <sys/uio.h>
+#include <netinet/in.h>
 #include <locale.h>
 #include <xlocale.h>
 #include <wchar.h>
