@@ -1065,11 +1065,14 @@ static CGRect sceneBoundsBeforeWindow(void) {
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
         if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
     UIWindow *window = scene.keyWindow ?: scene.windows.firstObject;
-    if (!window || CGRectIsEmpty(window.bounds)) return UIScreen.mainScreen.bounds;
-    CGRect bounds = window.bounds;
+    // A scene without a window yet still has its size.
+    CGRect bounds = window && !CGRectIsEmpty(window.bounds) ? window.bounds : scene.coordinateSpace.bounds;
+    if (!scene || CGRectIsEmpty(bounds)) return UIScreen.mainScreen.bounds;
+    bounds.origin = CGPointZero;
     if (AKTouchControls.enabled) {
-        NSUInteger regions;
-        AKTouchLayout layout = AKTouchLayoutFor(bounds.size, window.safeAreaInsets, [AKHostView touchControlsStripIn:window regions:&regions]);
+        NSUInteger regions = 0;
+        AKTouchLayout layout = AKTouchLayoutFor(bounds.size, window ? window.safeAreaInsets : UIEdgeInsetsZero,
+                                                window ? [AKHostView touchControlsStripIn:window regions:&regions] : CGRectNull);
         bounds = (CGRect){CGPointZero, layout.game.size};
     }
     @synchronized (AKHostView.class) {
@@ -1084,6 +1087,8 @@ static CGRect sceneBoundsBeforeWindow(void) {
 __attribute__((constructor)) static void registerSceneBounds(void) {
     AKScreenSetBoundsBeforeWindow(sceneBoundsBeforeWindow);
     [NSNotificationCenter.defaultCenter addObserverForName:UISceneDidActivateNotification object:nil queue:NSOperationQueue.mainQueue
+        usingBlock:^(NSNotification *note) { (void)note; (void)sceneBoundsBeforeWindow(); }];
+    [NSNotificationCenter.defaultCenter addObserverForName:UISceneWillConnectNotification object:nil queue:nil
         usingBlock:^(NSNotification *note) { (void)note; dispatch_async(dispatch_get_main_queue(), ^{ (void)sceneBoundsBeforeWindow(); }); }];
 }
 static void coverLauncher(UIWindow *guest) {
