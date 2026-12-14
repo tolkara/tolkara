@@ -1227,8 +1227,10 @@ static uint64_t guest_memory_size(uint64_t physical) {
                 task_vm_info_data_t now={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
                 if (task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)!=KERN_SUCCESS || now.phys_footprint<reported+(256u<<20)) return;
                 reported=now.phys_footprint;
-                LOG("[native] memory: the app uses %llu MB of its %llu MB allowance, %zu MB left\n",
-                    (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(allowance>>20),nc_available_memory()>>20);
+                LOG("[native] memory: the app uses %llu MB of its %llu MB allowance, %zu MB left (anonymous %llu MB, compressed %llu MB, graphics %lld MB, mapped files %llu MB)\n",
+                    (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(allowance>>20),nc_available_memory()>>20,
+                    (unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
+                    (long long)(now.ledger_tag_graphics_footprint>>20),(unsigned long long)(now.external>>20));
             });
             dispatch_resume(watch);
         }
