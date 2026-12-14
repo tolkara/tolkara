@@ -1247,7 +1247,8 @@ static void heap_classify(uint8_t *image, uint8_t *behind) {
         if (!direct && (!strcmp(leaf,"libsystem_malloc.dylib") || !strcmp(leaf,"libc++abi.dylib") || !strcmp(leaf,"libc++.1.dylib") ||
                         !strcmp(leaf,"libsystem_c.dylib") || !strcmp(leaf,"libobjc.A.dylib") || !strcmp(leaf,"libsystem_blocks.dylib"))) continue;
         bool ours=strstr(info.dli_fname,"/Tolkara.app/")!=NULL;
-        if (!direct) { *image=(uint8_t)heap_image_slot(info.dli_fname); direct=true; }
+        // Tolkara's own code is named by function: which of its doors the block came through.
+        if (!direct) { *image=(uint8_t)heap_image_slot(ours && info.dli_sname ? info.dli_sname : info.dli_fname); direct=true; }
         if (ours) { *behind=2; return; }
     }
 }
