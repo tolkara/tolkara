@@ -2,6 +2,7 @@
 // starts them through the translation runtime in the user's chosen execution
 // mode, and offers development checks in a separate Diagnostics menu.
 #import <UIKit/UIKit.h>
+#include <dlfcn.h>
 #include <sys/stat.h>
 #import "AppLibrary.h"
 #import "ControllerProbe.h"
@@ -195,6 +196,9 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
     static BOOL started;
     if (started) return;
     started = YES;
+    // The adapters tell an application its display from this scene (AppKit.m).
+    void (*note_scene)(UIScene *)=dlsym(RTLD_DEFAULT,"AKScreenNoteScene");
+    if (note_scene) note_scene(scene);
     NSArray<NSString *> *arguments=NSProcessInfo.processInfo.arguments;
     // --window-fraction=F (development): a window at most F of the screen's width, so that
     // the system keeps it beside another app's instead of full screen; an app that is not

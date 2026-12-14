@@ -1053,6 +1053,7 @@ static BOOL coversLauncher(void) {
 // the on-screen controls' columns, as the window will be laid out. UIScreen's
 // bounds are another size on a folding iPhone, and an application that asks
 // for its display first keeps the answer.
+static __weak UIWindowScene *notedScene;
 static CGRect sceneBoundsBeforeWindow(void) {
     static CGRect known; static BOOL have;
     // Another thread gets what the main thread last found.
@@ -1061,8 +1062,8 @@ static CGRect sceneBoundsBeforeWindow(void) {
         static BOOL said; if (!said) { said = YES; AKLog(@"display asked before the first window and before the scene's size is known: UIScreen's bounds"); }
         return UIScreen.mainScreen.bounds;
     }
-    UIWindowScene *scene = nil;
-    for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
+    UIWindowScene *scene = notedScene;
+    if (!scene) for (UIScene *s in UIApplication.sharedApplication.connectedScenes)
         if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
     UIWindow *window = scene.keyWindow ?: scene.windows.firstObject;
     // A scene without a window yet still has its size.
@@ -1082,6 +1083,11 @@ static CGRect sceneBoundsBeforeWindow(void) {
         known = bounds; have = YES;
     }
     return bounds;
+}
+// The launcher's scene as it connects, before anything of the guest runs.
+void AKScreenNoteScene(UIScene *scene) {
+    if ([scene isKindOfClass:UIWindowScene.class]) notedScene = (UIWindowScene *)scene;
+    (void)sceneBoundsBeforeWindow();
 }
 // Known from the launcher's scene on, so that a guest thread that asks gets it.
 __attribute__((constructor)) static void registerSceneBounds(void) {
