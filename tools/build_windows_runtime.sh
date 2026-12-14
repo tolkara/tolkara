@@ -7,9 +7,7 @@
 # iPad. See docs/WINDOWS.md. Wine is LGPL, FEX is MIT; nothing here is part of
 # any application.
 #
-# First version: the Wine tree and FEX build have not yet been exercised on a
-# macOS host with arm64ec in this repository, so expect to iterate on the
-# configure step. Each stage leaves a marker so a rerun resumes where it stopped.
+# Each stage leaves a marker so a rerun resumes where it stopped.
 #
 # Variables (environment or local.env): WINE_REPO, WINE_BRANCH, FEX_REPO,
 # FEX_BRANCH, LLVM_MINGW_VERSION, JOBS.
@@ -18,16 +16,16 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 [ -f local.env ] && { . tools/localenv.sh; tolkara_load_env; }
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-# bylaws/wine upstream-arm64ec is upstream Wine plus the ARM64EC/FEX series
-# that Proton carries (FEX's own build instructions name it). Proton's tree
-# itself (ValveSoftware/wine, experimental_11.0) is selectable with WINE_REPO
-# and WINE_BRANCH, but it targets Linux: on macOS its fsync/ntsync, win32u
-# OpenGL, winedmo and bcrypt changes do not compile, and none of them matter
-# on an iPad.
-WINE_REPO="${WINE_REPO:-https://github.com/bylaws/wine.git}"
-WINE_BRANCH="${WINE_BRANCH:-upstream-arm64ec}"
-FEX_REPO="${FEX_REPO:-https://github.com/FEX-Emu/FEX.git}"
-FEX_BRANCH="${FEX_BRANCH:-main}"
+# The defaults are Tolkara's downstream branches (docs/WINDOWS.md, "What the
+# two forks change"): Wine 12.0-rc2 with the part of bylaws' ARM64EC/FEX
+# series that upstream does not have yet, and FEX-2612.1, each with the
+# changes an iPad needs. Plain upstream trees (winehq's, bylaws'
+# upstream-arm64ec, FEX-Emu/FEX main) are selectable with these variables and
+# build, but do not run on an iPad.
+WINE_REPO="${WINE_REPO:-https://github.com/tolkara/wine.git}"
+WINE_BRANCH="${WINE_BRANCH:-tolkara/darwin-arm64-12.0-rc2}"
+FEX_REPO="${FEX_REPO:-https://github.com/tolkara/FEX.git}"
+FEX_BRANCH="${FEX_BRANCH:-tolkara/darwin-arm64-2612.1}"
 LLVM_MINGW_VERSION="${LLVM_MINGW_VERSION:-20260922}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu)}"
 OUT="$ROOT/build/windows-runtime"
@@ -102,15 +100,24 @@ build_fex aarch64-w64-mingw32 libwow64fex.dll
 
 step "Wine for arm64 macOS (arm64ec, aarch64 and i386 Windows sides)"
 WINE_BUILD="$OUT/wine-build"; mkdir -p "$WINE_BUILD"
+# Wine's configure (12.0) does not find the PE compilers when a path it is
+# given has a space in it. It then sees the build folder through a link whose
+# path has none; the link stays, because the build tree's makefiles name it.
+W="$OUT"
+case "$OUT" in *[[:space:]]*)
+    W="${TMPDIR:-/tmp}"; W="${W%/}/tolkara-windows-runtime-$(printf '%s' "$OUT" | shasum | cut -c1-12)"
+    case "$W" in *[[:space:]]*) echo "error: no path without a space for the Wine build: set TMPDIR to one"; exit 1;; esac
+    ln -sfn "$OUT" "$W";;
+esac
+# winebuild and the PE link steps find lld-link, llvm-ar and friends by name:
+# llvm-mingw's bin goes at the END of PATH so the host toolchain stays first.
+export PATH="$PATH:$W/llvm-mingw/bin"
 # Proton's tree carries configure.ac only and no generated Vulkan headers;
 # upstream tarballs ship both. Generate them as Proton's own build does.
 [ -x "$SRC/wine/configure" ] || (cd "$SRC/wine" && autoreconf -f 2>&1 | tail -3)
 [ -f "$SRC/wine/include/wine/vulkan.h" ] || (cd "$SRC/wine/dlls/winevulkan" && python3 make_vulkan)
 [ -f "$SRC/wine/include/wine/server_protocol.h" ] || (cd "$SRC/wine" && tools/make_requests)
 [ -f "$SRC/wine/dlls/ntdll/ntsyscalls.h" ] || (cd "$SRC/wine" && tools/make_specfiles)
-# winebuild and the PE link steps find lld-link, llvm-ar and friends by name:
-# llvm-mingw's bin goes at the END of PATH so the host toolchain stays first.
-export PATH="$PATH:$MINGW/bin"
 # Libraries the Unix side opens by name at run time rather than linking:
 # FreeType (fonts) and GnuTLS (TLS, schannel, crypt32). Configure records the
 # name it dlopens; an @rpath name makes that the copy bundled beside the
@@ -124,22 +131,28 @@ if [ ! -f "$WINE_BUILD/.configured" ] || ! grep -q '@rpath/libgnutls' "$WINE_BUI
     # side with the mingw clang it is pointed at. No X11, ALSA or PulseAudio on
     # macOS; CoreAudio and the Mac driver are detected. Vulkan (MoltenVK) and
     # GStreamer are left to autodetection for now.
-    (cd "$WINE_BUILD" && CC="xcrun clang" CXX="xcrun clang++" \
+    (cd "$W/wine-build" && CC="xcrun clang" CXX="xcrun clang++" \
         CFLAGS="-isysroot $MACSDK -mmacosx-version-min=14.0" LDFLAGS="-isysroot $MACSDK" \
-        "$SRC/wine/configure" --prefix="$RUNTIME" --enable-archs=arm64ec,aarch64,i386 \
-        --with-mingw="$MINGW/bin/clang" --disable-tests --without-x --without-alsa --without-pulse --without-oss \
+        "$W/src/wine/configure" --prefix="$W/Wine" --enable-archs=arm64ec,aarch64,i386 \
+        --with-mingw="$W/llvm-mingw/bin/clang" --disable-tests --without-x --without-alsa --without-pulse --without-oss \
         enable_amd_ags_x64=no enable_winegstreamer=no "${SONAMES[@]}" \
         2>&1 | tee "$OUT/wine-configure.log")
     rm -f "$WINE_BUILD/.built"
     touch "$WINE_BUILD/.configured"
 fi
 if [ ! -f "$WINE_BUILD/.built" ]; then
-    (cd "$WINE_BUILD" && make -j "$JOBS" 2>&1 | tee "$OUT/wine-build.log" | grep -E '^(make|.*error)' || true)
-    [ -x "$WINE_BUILD/loader/wine" ] || { echo "error: Wine did not build; see $OUT/wine-build.log"; exit 1; }
+    (cd "$W/wine-build" && make -j "$JOBS" 2>&1 | tee "$OUT/wine-build.log" | grep -E '^(make|.*error)' || true)
+    # Wine 12 builds its loader as a bundle on macOS; older trees as one file.
+    [ -x "$WINE_BUILD/loader/wine.app/Contents/MacOS/wine" ] || [ -x "$WINE_BUILD/loader/wine" ] || { echo "error: Wine did not build; see $OUT/wine-build.log"; exit 1; }
     touch "$WINE_BUILD/.built"
 fi
 rm -rf "$RUNTIME"
-(cd "$WINE_BUILD" && make install >"$OUT/wine-install.log" 2>&1)
+(cd "$W/wine-build" && make install >"$OUT/wine-install.log" 2>&1)
+# Profiles name the loader as lib/wine/aarch64-unix/wine. Wine 12 installs it
+# inside wine.app there, and it finds ntdll.so from either place: keep a copy
+# under the name the profiles use.
+UNIXLIB="$RUNTIME/lib/wine/aarch64-unix"
+[ -f "$UNIXLIB/wine" ] || cp "$UNIXLIB/wine.app/Contents/MacOS/wine" "$UNIXLIB/wine"
 # The emulator modules go where Wine looks for aarch64 PE builtins.
 cp "$OUT/libarm64ecfex.dll" "$OUT/libwow64fex.dll" "$RUNTIME/lib/wine/aarch64-windows/"
 # PE modules carry their DWARF inside the loaded image, and on the iPad all
@@ -151,10 +164,13 @@ find "$RUNTIME/lib/wine" -path '*-windows/*' -type f ! -name '*.a' -exec "$MINGW
 step "Bundling Homebrew libraries the Unix side links"
 mkdir -p "$RUNTIME/lib"
 bundle() {  # binary
-    { otool -L "$1" | awk 'NR>1{print $1}' | grep -E "^$(brew --prefix)/" || true; } | while read -r lib; do
-        local name; name="$(basename "$lib")"
-        [ -f "$RUNTIME/lib/$name" ] || { cp "$lib" "$RUNTIME/lib/$name"; chmod u+w "$RUNTIME/lib/$name"; bundle "$RUNTIME/lib/$name"; }
-        install_name_tool -change "$lib" "@rpath/$name" "$1" 2>/dev/null || true
+    # A Homebrew library names another by its full path or, inside one formula
+    # (FreeType's libbrotlidec and libbrotlicommon), by @rpath.
+    { otool -L "$1" | awk 'NR>1{print $1}' | grep -E "^($(brew --prefix)|@rpath)/" || true; } | while read -r lib; do
+        local name source; name="$(basename "$lib")"; source="$lib"
+        case "$lib" in @rpath/*) source="$(brew --prefix)/lib/$name"; [ -f "$source" ] || continue;; esac
+        [ -f "$RUNTIME/lib/$name" ] || { cp "$source" "$RUNTIME/lib/$name"; chmod u+w "$RUNTIME/lib/$name"; bundle "$RUNTIME/lib/$name"; }
+        [ "$lib" = "@rpath/$name" ] || install_name_tool -change "$lib" "@rpath/$name" "$1" 2>/dev/null || true
     done
 }
 for lib in $DLOPENED; do

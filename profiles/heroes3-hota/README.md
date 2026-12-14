@@ -19,8 +19,8 @@ process with its server as a thread, and FEX's translated code lives in a
 code pool inside the memory the developer service prepares.
 
 The branches are published as [tolkara/wine](https://github.com/tolkara/wine)
-and [tolkara/FEX](https://github.com/tolkara/FEX), branch
-`tolkara/darwin-arm64` in each. They are downstream only and are not
+and [tolkara/FEX](https://github.com/tolkara/FEX), branches
+`tolkara/darwin-arm64-12.0-rc2` and `tolkara/darwin-arm64-2612.1`. They are downstream only and are not
 submitted to either project (each says why in its `TOLKARA-FORK.md`).
 
 You need your own GOG installer of *Heroes of Might and Magic III: Horn of the
@@ -31,12 +31,11 @@ repository.
 ## 1. Build the runtime
 
 ```bash
-WINE_REPO=https://github.com/tolkara/wine.git WINE_BRANCH=tolkara/darwin-arm64 FEX_REPO=https://github.com/tolkara/FEX.git FEX_BRANCH=tolkara/darwin-arm64 tools/build_windows_runtime.sh
+tools/build_windows_runtime.sh
 ```
 
-The four variables can also go in `local.env`. Without them the script
-builds upstream Wine (bylaws' `upstream-arm64ec`) and FEX, which do not run
-a 32-bit program on arm64 Darwin. It builds Wine for arm64 macOS with the
+The script builds those two branches; `WINE_REPO`, `WINE_BRANCH`, `FEX_REPO`
+and `FEX_BRANCH` (environment or `local.env`) select other trees. It builds Wine for arm64 macOS with the
 `arm64ec`, `aarch64` and `i386` architectures, builds FEX's two Windows-side
 emulator modules (`libarm64ecfex.dll`, `libwow64fex.dll`), and assembles
 them into `build/windows-runtime/Wine`. It needs Xcode, the LLVM mingw
