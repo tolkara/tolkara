@@ -333,6 +333,22 @@ int main(void) {
         current = [download currentBuild:&error];
         assert([current[@"build"] isEqual:newBuildKey] && [current[@"version"] isEqual:@"1.2.3.8"]);
         assert(![current[@"build"] isEqual:installed[@"build"]]);
+        // Only a later version is an update.
+        assert([TKGameDownload version:@"1.2.3.8" isNewerThan:@"1.2.3.7"] && [TKGameDownload version:@"12.0.5.64493" isNewerThan:@"12.0.5.9999"]);
+        assert([TKGameDownload version:@"12.1.0.100" isNewerThan:@"12.0.5.64493"]);
+        assert(![TKGameDownload version:@"1.2.3.7" isNewerThan:@"1.2.3.7"] && ![TKGameDownload version:@"1.2.3.6" isNewerThan:@"1.2.3.7"]);
+        assert(![TKGameDownload version:@"" isNewerThan:@"1.2.3.7"] && ![TKGameDownload version:@"1.2.3.8" isNewerThan:@""]);
+        // An update that stops before its files are all in place says so on
+        // disk, and the install still names the old build; running it again
+        // finishes it and takes the mark away.
+        assert(![TKGameDownload unfinishedUpdateOfConfiguration:block documents:documents]);
+        [server removeObjectForKey:address(@"data", hex(newInfoEkey))];
+        download = [[TKGameDownload alloc] initWithConfiguration:block documents:documents workingDirectory:working runtime:nil region:@"eu" locale:@"enUS"];
+        download.fetch = fetch;
+        assert(![download run:&error]);
+        assert([[TKGameDownload unfinishedUpdateOfConfiguration:block documents:documents] isEqual:@"1.2.3.8"]);
+        assert([[TKGameDownload installedBuildOfConfiguration:block documents:documents][@"build"] isEqual:buildKey]);
+        server[address(@"data", hex(newInfoEkey))] = newInfoStored;
         [asked removeAllObjects];
         download = [[TKGameDownload alloc] initWithConfiguration:block documents:documents workingDirectory:working runtime:nil region:@"eu" locale:@"enUS"];
         download.fetch = fetch;
@@ -343,6 +359,7 @@ int main(void) {
         assert([[NSData dataWithContentsOfFile:[app stringByAppendingPathComponent:@"MacOS/Game"]] isEqual:game]);
         assert([asked containsObject:address(@"data", hex(newInfoEkey))] && ![asked containsObject:address(@"data", hex(archiveKey))]);
         assert([[TKGameDownload installedBuildOfConfiguration:block documents:documents][@"build"] isEqual:newBuildKey]);
+        assert(![TKGameDownload unfinishedUpdateOfConfiguration:block documents:documents]);
         // The user's saved settings stay through an update.
         assert([[NSString stringWithContentsOfFile:settingsPath encoding:NSUTF8StringEncoding error:NULL] isEqual:@"SET textLocale \"frFR\"\n"]);
         // A version list without the region, or not understood, is no build.

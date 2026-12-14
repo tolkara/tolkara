@@ -113,6 +113,9 @@ program under Wine, say) names that runtime instead of a macOS `.app`:
   same download, with the installed region and language: only changed
   application files are fetched, settings stay, and the game fetches its new
   data itself). Set it only for a game whose updates were tried on a device.
+  Only a later version is offered, never an earlier one. An update that was
+  stopped halfway leaves a mark in the install folder; until it has run
+  through, the library offers to finish it instead of starting the game.
   Not for a profile with a `runtime`.
   For `"steam"` (the Windows Steam client, from Valve's public update server,
   which needs no account; only for a profile with a `runtime`), exactly:

@@ -1,6 +1,7 @@
 #import "LibraryViewController.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import "GameDownload.h"
+#import "ExecutionMode.h"
 
 @interface TKLibraryViewController () <UIDocumentPickerDelegate>
 @end
@@ -178,7 +179,7 @@ static double TKPointerSpeed(void) {
             attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor}];
         if (build) [text appendAttributedString:[[NSAttributedString alloc] initWithString:[@"Build " stringByAppendingString:build]
             attributes:@{NSForegroundColorAttributeName:UIColor.secondaryLabelColor,NSFontAttributeName:font}]];
-        if (update) [text appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@Update available: %@",build ? @" · " : @"",update[@"current"]]
+        if (update) [text appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:[update[@"unfinished"] boolValue] ? @"%@Update to %@ not finished" : @"%@Update available: %@",build ? @" · " : @"",update[@"current"]]
             attributes:@{NSForegroundColorAttributeName:self.view.tintColor,NSFontAttributeName:font}]];
         content.secondaryAttributedText=text;
     }
@@ -225,7 +226,7 @@ static double TKPointerSpeed(void) {
             identifier:nil handler:^(UIAction *a) { (void)a; [self updateApp:app]; }]];
         [items addObjectsFromArray:@[
             [UIAction actionWithTitle:@"Start" image:[UIImage systemImageNamed:@"play.fill"] identifier:nil handler:^(UIAction *a) {
-                (void)a; [self.delegate libraryViewController:self startApp:app]; }],
+                (void)a; [self startApp:app from:cell]; }],
             [UIAction actionWithTitle:@"Rename…" image:[UIImage systemImageNamed:@"pencil"] identifier:nil handler:^(UIAction *a) {
                 (void)a; [self renameApp:app]; }],
             [UIAction actionWithTitle:@"Details" image:[UIImage systemImageNamed:@"info.circle"] identifier:nil handler:^(UIAction *a) {
@@ -299,7 +300,7 @@ static double TKPointerSpeed(void) {
     if (update) [sheet addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         (void)a; [self updateApp:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Start" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-        (void)a; [self.delegate libraryViewController:self startApp:app]; }]];
+        (void)a; [self startApp:app from:view]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Rename…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         (void)a; [self renameApp:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Check Loader" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -605,38 +606,68 @@ static double TKPointerSpeed(void) {
             self->_builds=builds;
             [self.tableView reloadData];
         });
+        // Twice: first what the device alone knows (an unfinished update must
+        // show before anything can be started), then with the version server.
+        for (int pass=0; pass<2; pass++) {
+        BOOL ask=pass==1;
         NSMutableDictionary<NSString *,NSDictionary *> *found=[NSMutableDictionary new];
         for (NSArray *candidate in candidates) {
             NSDictionary *profile=candidate[1], *block=profile[@"download"];
             NSDictionary *installed=[TKGameDownload installedBuildOfConfiguration:block documents:documents];
             if (!installed) continue;
+            // An update that was stopped halfway comes first, the version server
+            // reachable or not: the files on the device are not one build.
+            NSString *unfinished=[TKGameDownload unfinishedUpdateOfConfiguration:block documents:documents];
             NSString *locale=[TKGameDownload installedLocaleOfConfiguration:block documents:documents workingDirectory:profile[@"workingDirectory"]]
                 ?: [TKGameDownload localesOfConfiguration:block].firstObject;
             TKGameDownload *check=[[TKGameDownload alloc] initWithConfiguration:block documents:documents
                 workingDirectory:profile[@"workingDirectory"] runtime:nil region:installed[@"region"] locale:locale];
-            NSDictionary *current=[check currentBuild:NULL];
-            if (!current || [current[@"build"] isEqual:installed[@"build"]]) continue;
+            if (!ask && !unfinished) continue;
+            NSDictionary *current=ask ? [check currentBuild:NULL] : nil;
+            // Only a later build is an update. A server that names an earlier one
+            // (a rollback, or a region behind) offers nothing; an install whose
+            // version is not recorded is compared by build alone.
+            BOOL newer=current && ![current[@"build"] isEqual:installed[@"build"]] &&
+                (![installed[@"version"] length] || [TKGameDownload version:current[@"version"] isNewerThan:installed[@"version"]]);
+            if (!newer && !unfinished) continue;
             found[candidate[0]]=@{@"profile":profile,@"region":installed[@"region"],@"locale":locale,
-                                  @"installed":[installed[@"version"] length] ? installed[@"version"] : @"unknown",@"current":current[@"version"]};
+                                  @"installed":[installed[@"version"] length] ? installed[@"version"] : @"unknown",
+                                  @"current":current ? current[@"version"] : unfinished,@"unfinished":@(unfinished!=nil)};
         }
         dispatch_async(dispatch_get_main_queue(),^{
-            self->_checkingUpdates=NO;
-            if (self->_download) return;
+            if (ask) self->_checkingUpdates=NO;
+            if (self->_download || (!ask && !found.count)) return;
             self->_updates=found;
             [self.tableView reloadData];
         });
+        }
     });
+}
+// Start from a menu: an application whose update stopped halfway is offered
+// the rest of the update instead.
+- (void)startApp:(TKApp *)app from:(UIView *)view {
+    if ([_updates[app.identifier][@"unfinished"] boolValue]) [self offerUpdateOfApp:app from:view];
+    else [self.delegate libraryViewController:self startApp:app];
 }
 - (void)offerUpdateOfApp:(TKApp *)app from:(UIView *)view {
     NSDictionary *update=_updates[app.identifier];
-    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Update %@?",app.name]
-        message:[NSString stringWithFormat:@"Build %@ is out; this copy is %@. An online game usually refuses an older build.\n\n"
-            "Tolkara fetches only the application files that changed, from Blizzard's servers, and keeps your settings. "
-            "The game then downloads the new build's data when it starts.",update[@"current"],update[@"installed"]]
+    BOOL unfinished=[update[@"unfinished"] boolValue];
+    UIAlertController *sheet=[UIAlertController alertControllerWithTitle:[NSString stringWithFormat:unfinished ? @"Finish Updating %@?" : @"Update %@?",app.name]
+        message:unfinished
+            ? [NSString stringWithFormat:@"The update to build %@ was stopped before it was done, so the application's files are partly old and partly new. "
+                "It cannot be started like this.\n\nFinishing fetches only the files that are still missing.",update[@"current"]]
+            : [NSString stringWithFormat:@"Build %@ is out; this copy is %@. An online game usually refuses an older build.\n\n"
+                "Tolkara fetches only the application files that changed, from Blizzard's servers, and keeps your settings. "
+                "The game then downloads the new build's data when it starts.",update[@"current"],update[@"installed"]]
         preferredStyle:UIAlertControllerStyleActionSheet];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    // Local signing runs the application from a container made on a Mac from
+    // this exact executable: a new build needs a new container.
+    if (TKExecutionModeLoad(NSUserDefaults.standardUserDefaults)==TKExecutionModeLocalSigning)
+        sheet.message=[sheet.message stringByAppendingString:@"\n\nYou use Local signing: after the update the application needs a new "
+            "page container, built on your Mac from the updated executable, before it starts again."];
+    [sheet addAction:[UIAlertAction actionWithTitle:unfinished ? @"Finish Update" : @"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         (void)a; [self updateApp:app]; }]];
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Start Without Updating" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+    if (!unfinished) [sheet addAction:[UIAlertAction actionWithTitle:@"Start Without Updating" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
         (void)a; [self.delegate libraryViewController:self startApp:app]; }]];
     [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView=view;

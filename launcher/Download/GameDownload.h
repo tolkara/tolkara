@@ -44,6 +44,12 @@ typedef NSData * _Nullable (^TKGameDownloadFetch)(NSURL *url, NSRange range, NSE
 // install's .build.info: @{@"region", @"build", @"version"}. Nil when there is
 // no row for the product, or its region is not one the block offers.
 + (nullable NSDictionary<NSString *, NSString *> *)installedBuildOfConfiguration:(NSDictionary *)configuration documents:(NSString *)documents;
+// "blizzard": the version an update of the block's product was fetching when
+// it stopped, nil when none is unfinished. The application's files can then be
+// a mix of two builds: it is not to be started before the update has run through.
++ (nullable NSString *)unfinishedUpdateOfConfiguration:(NSDictionary *)configuration documents:(NSString *)documents;
+// Whether a version name is a later build than the installed one.
++ (BOOL)version:(NSString *)version isNewerThan:(NSString *)installed;
 // "blizzard": the language the install's settings file names, when the block
 // offers it; nil otherwise.
 + (nullable NSString *)installedLocaleOfConfiguration:(NSDictionary *)configuration documents:(NSString *)documents

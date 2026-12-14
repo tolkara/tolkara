@@ -264,6 +264,28 @@ static bool entry_sink(void *context, const uint8_t *bytes, size_t length) {
     return nil;
 }
 
+// An update that began and did not finish leaves this beside .build.info; it
+// names the version that was being fetched. Until it is gone the application's
+// files can be a mix of two builds.
+static NSString *update_marker(NSString *root, NSString *product) {
+    return [root stringByAppendingPathComponent:[@".tolkara-update-" stringByAppendingString:product]];
+}
++ (NSString *)unfinishedUpdateOfConfiguration:(NSDictionary *)configuration documents:(NSString *)documents {
+    if (![configuration[@"service"] isEqual:@"blizzard"] || !plain_relative(configuration[@"root"]) ||
+        !matches(configuration[@"product"], @"[a-z0-9_]{1,32}")) return nil;
+    NSString *text = [NSString stringWithContentsOfFile:update_marker([documents stringByAppendingPathComponent:configuration[@"root"]], configuration[@"product"])
+                                               encoding:NSUTF8StringEncoding error:NULL];
+    if (!text) return nil;
+    text = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    return matches(text, @"[0-9A-Za-z._-]{1,40}") ? text : @"unknown";
+}
+// Version names end in a build number that only grows ("12.0.5.64493"), and
+// compare part by part as numbers.
++ (BOOL)version:(NSString *)version isNewerThan:(NSString *)installed {
+    if (!version.length || !installed.length) return NO;
+    return [version compare:installed options:NSNumericSearch] == NSOrderedDescending;
+}
+
 + (NSString *)installedLocaleOfConfiguration:(NSDictionary *)configuration documents:(NSString *)documents workingDirectory:(NSString *)workingDirectory {
     NSDictionary *file = configuration[@"settings"];
     if (![file isKindOfClass:NSDictionary.class] || !plain_relative(workingDirectory) || !plain_relative(file[@"file"])) return nil;
@@ -567,6 +589,17 @@ static bool entry_sink(void *context, const uint8_t *bytes, size_t length) {
         dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
         if (indexFailure) { free(located); free(storedSizes); free(offsets); if (error) *error = indexFailure; return NO; }
 
+        // Replacing files of a build that is already installed: say so on disk
+        // first, so a stopped update is not mistaken for a whole application.
+        if (present) {
+            NSData *before = [NSData dataWithContentsOfFile:[_root stringByAppendingPathComponent:@".build.info"]];
+            for (NSDictionary<NSString *, NSString *> *old in before ? table(before) : @[])
+                if ([old[@"Product"] isEqual:product] && ![old[@"Build Key"] isEqual:version[@"BuildConfig"]] &&
+                    ![[version[@"VersionsName"] stringByAppendingString:@"\n"] writeToFile:update_marker(_root, product) atomically:YES
+                                                                                 encoding:NSUTF8StringEncoding error:error]) {
+                    free(located); free(storedSizes); free(offsets); return NO;
+                }
+        }
         // The files themselves, a few at a time, each checked before it is put in place.
         __block NSError *fileFailure = nil;
         __block uint64_t done = present;
@@ -660,6 +693,7 @@ static bool entry_sink(void *context, const uint8_t *bytes, size_t length) {
         if (![files createDirectoryAtPath:settingsPath.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:error] ||
             ![text writeToFile:settingsPath atomically:YES encoding:NSUTF8StringEncoding error:error]) return NO;
     }
+    [files removeItemAtPath:update_marker(_root, product) error:NULL];
     [self report:@"Downloaded." fraction:1];
     return YES;
 }
