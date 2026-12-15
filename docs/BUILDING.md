@@ -370,9 +370,9 @@ for apps started from the library:
   `host_statistics` tells it, is the app's own allowance left);
   `TOLKARA_GPU_CORES=<n>` and `TOLKARA_CHIP_NAME=<name>` (another GPU core
   count and chip name); `TOLKARA_TLS_SLOW` (thread-local lookups take the full
-  path every time, as before the short path); `TOLKARA_CURSOR_REBUILD` (the
-  cursor picture and pointer shape are rebuilt each time the application sets
-  the cursor, even an unchanged one).
+  path every time, as before the short path); `TOLKARA_CURSOR_SHORTCUT` (an
+  unchanged cursor keeps its picture and pointer shape when the application
+  sets it again; off by default, since the pointer moved in jerks with it).
 - `--trace-guest`: logs the guest's failed file access (with errno), the
   directories it creates and the environment variables it reads, each distinct
   line once, with paths shortened as elsewhere in the log; a variable's value
