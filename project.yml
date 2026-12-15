@@ -69,6 +69,10 @@ targetTemplates:
       properties:
         com.apple.developer.kernel.increased-memory-limit: true
         com.apple.developer.kernel.extended-virtual-addressing: true
+        # A development build's own, higher limit where the device grants one
+        # (an iPhone ends an app at 6 GB otherwise). Apple allows it for
+        # testing only: a build for distribution must not carry it.
+        com.apple.developer.kernel.increased-debugging-memory-limit: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(TOLKARA_BUNDLE_ID)
@@ -110,6 +114,10 @@ targets:
       properties:
         com.apple.developer.kernel.increased-memory-limit: true
         com.apple.developer.kernel.extended-virtual-addressing: true
+        # A development build's own, higher limit where the device grants one
+        # (an iPhone ends an app at 6 GB otherwise). Apple allows it for
+        # testing only: a build for distribution must not carry it.
+        com.apple.developer.kernel.increased-debugging-memory-limit: true
         com.apple.developer.networking.networkextension: [packet-tunnel-provider]
         keychain-access-groups: ["$(AppIdentifierPrefix)$(TOLKARA_KEYCHAIN_GROUP)"]
         com.apple.security.application-groups: ["group.$(TOLKARA_GROUP_BASE).shared"]
