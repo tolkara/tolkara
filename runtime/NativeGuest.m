@@ -2370,6 +2370,9 @@ static int guest_shutdown(int fd, int how) {
 static const char *guest_chip_name(void) {
     static char chip[64];
     if (chip[0]) return chip;
+    // TOLKARA_CHIP_NAME (one launch): another chip's name, to see what an application makes of it.
+    const char *asked=getenv("TOLKARA_CHIP_NAME");
+    if (asked && *asked) { snprintf(chip,sizeof chip,"%s",asked); return chip; }
     char model[64]={0}; size_t size=sizeof model;
     // An iPad names its model in hw.machine ("iPad17,2"); hw.model there is the
     // board ("J717AP"). A Mac and the simulator's host name it in hw.model.
@@ -2382,7 +2385,7 @@ static const char *guest_chip_name(void) {
         {"iPad16,3", "Apple M4"}, {"iPad16,4", "Apple M4"},
         {"iPad16,5", "Apple M4"}, {"iPad16,6", "Apple M4"},
         {"iPad16,", "Apple A17 Pro"},
-        {"iPhone18,", "Apple A19 Pro"}, {"iPhone17,", "Apple A18 Pro"},
+        {"iPhone19,", "Apple A20 Pro"}, {"iPhone18,", "Apple A19 Pro"}, {"iPhone17,", "Apple A18 Pro"},
     };
     const char *name=NULL;
     for (size_t i=0;i<sizeof chips/sizeof *chips;i++)
