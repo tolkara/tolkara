@@ -1214,7 +1214,12 @@ static int guest_clock_gettime(clockid_t clock,struct timespec *time) {
 // sizes and return addresses only; it reads no block's contents.
 extern void (*malloc_logger)(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t arg3, uintptr_t result, uint32_t skip);
 enum { HEAP_SLOTS=1<<20, HEAP_IMAGES=64, HEAP_BEHIND=4 };
-typedef struct { uintptr_t block; uint32_t size; uint8_t image, behind; } HeapSample;
+typedef struct { uintptr_t block; uint32_t size, asked; uint8_t image, behind, sized; } HeapSample;
+// By block size: the bytes asked for and the bytes the blocks take, for the waste in rounding.
+enum { HEAP_SIZES=9 };
+static const size_t heap_size_limits[HEAP_SIZES]={64,256,1008,4096,16384,32768,1<<20,16<<20,SIZE_MAX};
+static const char *const heap_size_names[HEAP_SIZES]={"<=64","<=256","<=1008","<=4K","<=16K","<=32K","<=1M","<=16M",">16M"};
+static int64_t heap_size_blocks[HEAP_SIZES], heap_size_bytes[HEAP_SIZES], heap_size_asked[HEAP_SIZES];
 static HeapSample *heap_samples;
 static os_unfair_lock heap_lock=OS_UNFAIR_LOCK_INIT;
 static const char *heap_image_names[HEAP_IMAGES];
@@ -1267,15 +1272,17 @@ static void heap_classify(const char **image, uint8_t *behind) {
         if (ours) { *behind=2; return; }
     }
 }
-static void heap_add(uintptr_t block) {
-    size_t size=malloc_size((void *)block);
+static void heap_add(uintptr_t block, size_t asked) {
+    size_t size=malloc_size((void *)block); if (asked>size) asked=size;
+    uint8_t sized=0; while (sized<HEAP_SIZES-1 && size>heap_size_limits[sized]) sized++;
     const char *name; uint8_t behind; heap_classify(&name,&behind);
     os_unfair_lock_lock(&heap_lock);
     uint8_t image=(uint8_t)heap_image_slot(name);
     size_t at=(block>>4)*0x9E3779B97F4A7C15ull>>40 & (HEAP_SLOTS-1);
     for (unsigned probe=0;probe<64;probe++,at=(at+1)&(HEAP_SLOTS-1)) {
         if (heap_samples[at].block>1) continue;
-        heap_samples[at]=(HeapSample){block,(uint32_t)MIN(size,UINT32_MAX),image,behind};
+        heap_samples[at]=(HeapSample){block,(uint32_t)MIN(size,UINT32_MAX),(uint32_t)MIN(asked,UINT32_MAX),image,behind,sized};
+        heap_size_blocks[sized]++; heap_size_bytes[sized]+=(int64_t)size; heap_size_asked[sized]+=(int64_t)asked;
         heap_image_bytes[image]+=(int64_t)size; heap_behind_bytes[behind]+=(int64_t)size;
         os_unfair_lock_unlock(&heap_lock);
         return;
@@ -1290,6 +1297,7 @@ static void heap_remove(uintptr_t block) {
         if (!heap_samples[at].block) break;
         if (heap_samples[at].block!=block) continue;
         heap_image_bytes[heap_samples[at].image]-=heap_samples[at].size; heap_behind_bytes[heap_samples[at].behind]-=heap_samples[at].size;
+        heap_size_blocks[heap_samples[at].sized]--; heap_size_bytes[heap_samples[at].sized]-=heap_samples[at].size; heap_size_asked[heap_samples[at].sized]-=heap_samples[at].asked;
         heap_samples[at].block=1;   // passed over by later searches
         break;
     }
@@ -1303,9 +1311,9 @@ static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t
     if (!heap_sampled(released) && !heap_sampled(made)) return;
     pthread_setspecific(heap_busy_key,(void *)1);
     if (heap_sampled(released)) heap_remove(released);
-    if (heap_sampled(made)) heap_add(made);
+    // The size asked for: malloc and calloc carry it second, realloc (allocates and releases) third.
+    if (heap_sampled(made)) heap_add(made,releases ? arg3 : arg2);
     pthread_setspecific(heap_busy_key,NULL);
-    (void)arg3;
 }
 static void log_memory_kinds(void);
 static void log_heap_owners(void);
@@ -1408,7 +1416,12 @@ static void log_heap_owners(void) {
         bytes[best]=0;
     }
     long long untracked=heap_untracked;
+    char sizes[700]; size_t wrote=0;
+    for (unsigned i=0;i<HEAP_SIZES;i++)
+        wrote+=(size_t)snprintf(sizes+wrote,sizeof sizes-wrote," %s: %lld thousand blocks, asked %lld MB, take %lld MB;",heap_size_names[i],
+                                (long long)(heap_size_blocks[i]*16/1000),(long long)(heap_size_asked[i]*16>>20),(long long)(heap_size_bytes[i]*16>>20));
     os_unfair_lock_unlock(&heap_lock);
+    LOG("[native] heap by block size:%s\n",sizes);
     LOG("[native] heap since the start of following, behind the call:%s (%lld blocks not followed)\n",line,untracked);
 }
 // What the app's memory is, by the kind the system files each region under:
