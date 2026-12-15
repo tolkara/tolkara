@@ -384,7 +384,7 @@ static BOOL AKWindowInputDiagnostics(void) {
 @property (nonatomic, weak) NSWindow *nsWindow;
 @end
 
-@implementation AKHostView { CGPoint _last; NSEventModifierFlags _mods; BOOL _pressedRight, _pressedLeft, _pointerInside, _softwareCursor; UIImageView *_cursorView; UIPointerInteraction *_pointer; UIPointerStyle *_gamePointerStyle; unsigned _hoverUpdates, _pointerUpdates, _cursorVisibilityReasons; NSTimeInterval _pointerReportTime; CGPoint _cursorHotSpot;
+@implementation AKHostView { CGPoint _last; NSEventModifierFlags _mods; BOOL _pressedRight, _pressedLeft, _pointerInside, _softwareCursor; UIImageView *_cursorView; UIPointerInteraction *_pointer; UIPointerStyle *_gamePointerStyle; unsigned _hoverUpdates, _pointerUpdates, _cursorVisibilityReasons; NSCursor *_shownCursor; NSImage *_shownImage; BOOL _shownHidden; NSTimeInterval _pointerReportTime; CGPoint _cursorHotSpot;
     AKTouchControls *_touchControls;
     BOOL _touchCursorActive, _touchCursorInitialized, _pressedMiddle;
     NSTimeInterval _lastTouchClickTime;
@@ -835,22 +835,23 @@ static BOOL AKWindowInputDiagnostics(void) {
     [NSApp postEvent:e atStart:NO];
 }
 - (void)cursorChanged:(NSNotification *)notification {
-    (void)notification;
-    if(!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{ [self cursorChanged:nil]; }); return; }
+    if(!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{ [self cursorChanged:notification]; }); return; }
     NSCursor *cursor=NSCursor.currentCursor;
     // An application may set the cursor it already has on every frame (Path of Exile 2 does):
     // the same cursor with the same image needs no new picture and no new pointer shape, only
-    // its place and whether it shows. TOLKARA_CURSOR_REBUILD=1 rebuilds every time, as before.
-    static NSCursor *shownCursor; static NSImage *shownImage; static int rebuild=-1;
+    // its place and whether it shows. What is shown is kept per view: each window has its own
+    // picture and pointer shape. A window coming on screen (no notification) always rebuilds.
+    // TOLKARA_CURSOR_REBUILD=1 rebuilds every time, as before.
+    static int rebuild=-1;
     if(rebuild<0) rebuild=getenv("TOLKARA_CURSOR_REBUILD")!=NULL;
-    static BOOL shownHidden; BOOL hidden=AKCursorIsHidden();
-    if(!rebuild && shownCursor && cursor==shownCursor && cursor.image==shownImage) {
+    BOOL hidden=AKCursorIsHidden();
+    if(!rebuild && notification && _shownCursor && cursor==_shownCursor && cursor.image==_shownImage) {
         [self positionCursor];
-        if(hidden!=shownHidden) { shownHidden=hidden; [_pointer invalidate]; }
+        if(hidden!=_shownHidden) { _shownHidden=hidden; [_pointer invalidate]; }
         return;
     }
-    shownHidden=hidden;
-    shownCursor=cursor; shownImage=cursor.image;
+    _shownHidden=hidden;
+    _shownCursor=cursor; _shownImage=cursor.image;
     CGImageRef image=[cursor.image CGImageForProposedRect:NULL context:nil hints:nil];
     _cursorView.image = image ? [UIImage imageWithCGImage:image] :
         [[UIImage systemImageNamed:@"cursorarrow"] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
