@@ -1309,6 +1309,7 @@ static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t
 }
 static void log_memory_kinds(void);
 static void log_heap_owners(void);
+static void log_heap_use(bool relieve);
 // TOLKARA_PROBE_FILE_MEMORY=1 (one launch): what this system charges an app
 // for 256 MB of written anonymous memory and for 256 MB of written pages of
 // a shared file mapping. Tolkara's own scratch memory only.
@@ -1371,9 +1372,24 @@ static void heap_owners_install(void) {
             LOG("[native] memory now: %llu MB (anonymous %llu MB, compressed %llu MB, graphics %lld MB, mapped files %llu MB)\n",
                 (unsigned long long)(now.phys_footprint>>20),(unsigned long long)(now.internal>>20),(unsigned long long)(now.compressed>>20),
                 (long long)((now.ledger_tag_graphics_footprint+now.ledger_tag_graphics_footprint_compressed)>>20),(unsigned long long)(now.external>>20));
-        log_memory_kinds(); log_heap_owners();
+        log_memory_kinds(); log_heap_owners(); log_heap_use(false);
     });
     dispatch_resume(timer);
+}
+// How much of what the malloc zones hold is in use by blocks, and, when
+// TOLKARA_HEAP_RELIEF is set, what handing the unused pages back gives.
+static void log_heap_use(bool relieve) {
+    malloc_statistics_t use={0}; malloc_zone_statistics(NULL,&use);
+    LOG("[native] heap: %llu MB in blocks of %llu MB held by the malloc zones\n",
+        (unsigned long long)(use.size_in_use>>20),(unsigned long long)(use.size_allocated>>20));
+    static int wanted=-1; if (wanted<0) wanted=getenv("TOLKARA_HEAP_RELIEF")!=NULL;
+    if (!relieve || !wanted) return;
+    task_vm_info_data_t before={0}, after={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+    task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&before,&n);
+    size_t given=malloc_zone_pressure_relief(NULL,0);
+    n=TASK_VM_INFO_COUNT; task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&after,&n);
+    LOG("[native] heap relief: the zones report %zu MB handed back; the app's use went from %llu MB to %llu MB\n",
+        given>>20,(unsigned long long)(before.phys_footprint>>20),(unsigned long long)(after.phys_footprint>>20));
 }
 static void log_heap_owners(void) {
     if (!heap_samples) return;
@@ -1456,6 +1472,7 @@ static uint64_t guest_memory_size(uint64_t physical) {
                     (long long)((now.ledger_tag_graphics_footprint+now.ledger_tag_graphics_footprint_compressed)>>20),(unsigned long long)(now.external>>20));
                 log_memory_kinds();
                 log_heap_owners();
+                log_heap_use(true);
             });
             dispatch_resume(watch);
         }
