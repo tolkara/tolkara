@@ -846,8 +846,11 @@ static BOOL AKWindowInputDiagnostics(void) {
     if(rebuild<0) rebuild=getenv("TOLKARA_CURSOR_REBUILD")!=NULL;
     BOOL hidden=AKCursorIsHidden();
     if(!rebuild && notification && _shownCursor && cursor==_shownCursor && cursor.image==_shownImage) {
-        [self positionCursor];
-        if(hidden!=_shownHidden) { _shownHidden=hidden; [_pointer invalidate]; }
+        // The pointer is still asked to look again each time, as it always was: UIKit then
+        // requests its region, and that request is what brings the pointer's place up to date
+        // while the application's own loop holds events back.
+        _shownHidden=hidden;
+        [self positionCursor]; [_pointer invalidate];
         return;
     }
     _shownHidden=hidden;
