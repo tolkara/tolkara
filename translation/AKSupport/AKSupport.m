@@ -87,10 +87,18 @@ bool AKScreenGameSize(double *width, double *height) {
 static void (*processEnd)(int);
 void AKSetProcessEnd(void (*end)(int code)) { processEnd = end; }
 void AKEndProcess(int code) { if (processEnd) processEnd(code); exit(code); }
+// TOLKARA_BACKING_SCALE=<whole number> caps the scale the guest is told for one launch: a 3x phone
+// screen told as 2x or 1x gives the application a smaller drawable, and smaller render targets.
+static double backingScaleCap(void) {
+    static double cap = -1;
+    if (cap < 0) { const char *text = getenv("TOLKARA_BACKING_SCALE"); double asked = text ? floor(atof(text)) : 0; cap = asked >= 1 ? asked : 0; }
+    return cap;
+}
 double AKBackingScale(double scale, double nativeScale) {
-    if (nativeScale >= 1 && nativeScale == floor(nativeScale)) return nativeScale;
-    double whole = round(scale);
-    return whole >= 1 ? whole : 1;
+    double whole = nativeScale >= 1 && nativeScale == floor(nativeScale) ? nativeScale : round(scale);
+    if (whole < 1) whole = 1;
+    double cap = backingScaleCap();
+    return cap >= 1 && cap < whole ? cap : whole;
 }
 static CGRect (*boundsBeforeWindow)(void);
 void AKScreenSetBoundsBeforeWindow(CGRect (*source)(void)) { boundsBeforeWindow = source; }
