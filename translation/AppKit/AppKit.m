@@ -838,6 +838,19 @@ static BOOL AKWindowInputDiagnostics(void) {
     (void)notification;
     if(!NSThread.isMainThread) { dispatch_async(dispatch_get_main_queue(),^{ [self cursorChanged:nil]; }); return; }
     NSCursor *cursor=NSCursor.currentCursor;
+    // An application may set the cursor it already has on every frame (Path of Exile 2 does):
+    // the same cursor with the same image needs no new picture and no new pointer shape, only
+    // its place and whether it shows. TOLKARA_CURSOR_REBUILD=1 rebuilds every time, as before.
+    static NSCursor *shownCursor; static NSImage *shownImage; static int rebuild=-1;
+    if(rebuild<0) rebuild=getenv("TOLKARA_CURSOR_REBUILD")!=NULL;
+    static BOOL shownHidden; BOOL hidden=AKCursorIsHidden();
+    if(!rebuild && shownCursor && cursor==shownCursor && cursor.image==shownImage) {
+        [self positionCursor];
+        if(hidden!=shownHidden) { shownHidden=hidden; [_pointer invalidate]; }
+        return;
+    }
+    shownHidden=hidden;
+    shownCursor=cursor; shownImage=cursor.image;
     CGImageRef image=[cursor.image CGImageForProposedRect:NULL context:nil hints:nil];
     _cursorView.image = image ? [UIImage imageWithCGImage:image] :
         [[UIImage systemImageNamed:@"cursorarrow"] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
