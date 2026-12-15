@@ -134,7 +134,7 @@ static CFTypeRef standInProperty(CFStringRef key) {
 static BOOL acceleratorMatch(CFDictionaryRef matching) {
     if (!matching) return NO;
     id provider = ((__bridge NSDictionary *)matching)[@kIOProviderClassKey];
-    return [provider isKindOfClass:NSString.class] && ([provider isEqual:@"IOAccelerator"] || [provider isEqual:@"IOGPU"]);
+    return [provider isKindOfClass:NSString.class] && ([provider isEqual:@"IOAccelerator"] || [provider isEqual:@"IOGPU"] || [provider isEqual:@"AGXAccelerator"]);
 }
 // The accelerator behind the Metal device: what a Mac reports as the GPU.
 static BOOL isGPU(io_registry_entry_t entry) {
@@ -239,7 +239,13 @@ CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef
     CFTypeRef value = real ? real(entry, key, allocator, options) : NULL;
     // A Mac's GPU entry counts its cores; an iPad's has no such property. The
     // count is the chip's, known from the GPU's own name.
-    if (!value && key && CFEqual(key, CFSTR("gpu-core-count")) && isGPU(entry)) {
+    if (!value && key && CFEqual(key, CFSTR("gpu-core-count")) && (isGPU(entry) || isStandIn(entry))) {
+        // TOLKARA_GPU_CORES (one launch): another count, to see what an application makes of it.
+        const char *asked = getenv("TOLKARA_GPU_CORES");
+        if (asked && atoi(asked) > 0) {
+            trace([NSString stringWithFormat:@"CreateCFProperty gpu-core-count -> %d (TOLKARA_GPU_CORES)", atoi(asked)]);
+            return CFBridgingRetain(@(atoi(asked)));
+        }
         NSString *name = MTLCreateSystemDefaultDevice().name ?: @"";
         NSDictionary<NSString *, NSNumber *> *cores = @{@"Apple M5": @10, @"Apple M4": @10, @"Apple A19 Pro": @6, @"Apple A18 Pro": @6, @"Apple A17 Pro": @6};
         NSString *chip = [name hasSuffix:@" GPU"] ? [name substringToIndex:name.length - 4] : name;
