@@ -464,6 +464,57 @@ static void schedule_native_sample(thread_t thread, unsigned number) {
         else mach_port_deallocate(mach_task_self(),thread);
     });
 }
+// TOLKARA_PROFILE_MAIN=<seconds> (one launch, diagnostic): that long after the application's main
+// starts, where its first thread's program counter is, read every half millisecond for eight
+// seconds and counted by image and symbol (the application's own code as one line per image).
+// Program counters and symbol names only, as for the samples above.
+enum { PROFILE_KEYS=768 };
+static struct { char name[112]; unsigned hits; } profile_keys[PROFILE_KEYS];
+static void profile_count(const char *name) {
+    for (unsigned i=0;i<PROFILE_KEYS;i++) {
+        if (!profile_keys[i].name[0]) snprintf(profile_keys[i].name,sizeof profile_keys[i].name,"%s",name);
+        if (!strcmp(profile_keys[i].name,name)) { profile_keys[i].hits++; return; }
+    }
+}
+static void profile_main_thread(thread_t thread) {
+    const char *wanted=getenv("TOLKARA_PROFILE_MAIN");
+    if (!wanted || atoi(wanted)<1) return;
+    int after=atoi(wanted);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)after*NSEC_PER_SEC),dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        unsigned total=0, running=0;
+        for (unsigned n=0;n<16000;n++) {
+            arm_thread_state64_t state={0}; mach_msg_type_number_t count=ARM_THREAD_STATE64_COUNT;
+            if (thread_get_state(thread,ARM_THREAD_STATE64,(thread_state_t)&state,&count)==KERN_SUCCESS) {
+                uintptr_t pc=arm_thread_state64_get_pc(state), lr=arm_thread_state64_get_lr(state)&0x0000ffffffffffffULL;
+                char key[112]; size_t slot=0;
+                const GuestLibrary *library=library_in_slots(pc,&slot);
+                if (library || inside((void *)pc,1)) {
+                    const char *path=library?library->path:guest.path, *leaf=strrchr(path,'/');
+                    snprintf(key,sizeof key,"application code: %s",leaf?leaf+1:path);
+                } else {
+                    Dl_info info={0}; dladdr((void *)pc,&info);
+                    const char *leaf=info.dli_fname?strrchr(info.dli_fname,'/'):NULL;
+                    bool from_guest=library_in_slots(lr,&slot) || inside((void *)lr,1);
+                    snprintf(key,sizeof key,"%s %.60s%s",leaf?leaf+1:"?",info.dli_sname?info.dli_sname:"?",from_guest?" (called by the application)":"");
+                }
+                profile_count(key); total++;
+                thread_basic_info_data_t basic={0}; mach_msg_type_number_t basicCount=THREAD_BASIC_INFO_COUNT;
+                if (thread_info(thread,THREAD_BASIC_INFO,(thread_info_t)&basic,&basicCount)==KERN_SUCCESS && basic.run_state==TH_STATE_RUNNING) running++;
+            }
+            usleep(500);
+        }
+        flockfile(guest.log);
+        LOG("[native] main thread profile: %u readings, running in %u (%u%%)\n",total,running,total?running*100/total:0);
+        for (unsigned round=0;round<40;round++) {
+            unsigned best=PROFILE_KEYS, most=0;
+            for (unsigned i=0;i<PROFILE_KEYS && profile_keys[i].name[0];i++) if (profile_keys[i].hits>most) { most=profile_keys[i].hits; best=i; }
+            if (best==PROFILE_KEYS || most*1000<total) break;
+            LOG("[native] main thread profile: %5.1f%% %s\n",most*100.0/total,profile_keys[best].name);
+            profile_keys[best].hits=0;
+        }
+        funlockfile(guest.log);
+    });
+}
 static NSBundle *guest_bundle;
 static CFBundleRef guest_cf_bundle;
 static NSArray<NSString *> *guest_arguments;
@@ -3464,6 +3515,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
             }
             LOG("[native] all %llu initializers returned; entering original main=%p\n",(unsigned long long)guest.image.initializer_count,(void *)(guest.image.entry+guest.slide));
             if([NSProcessInfo.processInfo.arguments containsObject:@"--sample-native"]) schedule_native_sample(mach_thread_self(),1);
+            profile_main_thread(mach_thread_self());
             startup_begin("the app is running its own startup",0);
             // The second app runs the processes the first hands over, not a program of its own:
             // the first one here, as this app's own first program (its windows are the app's),
