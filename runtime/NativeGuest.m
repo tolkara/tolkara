@@ -1598,6 +1598,29 @@ static kern_return_t trace_host_statistics(host_t host,host_flavor_t flavor,host
     log_once("[native] [t%u] host_statistics(flavor %d) -> %d\n",trace_tid(),(int)flavor,result);
     return result;
 }
+// TOLKARA_HOST_MEMORY_FROM_ALLOWANCE=1 (a profile or one launch): the machine's free memory, as
+// host_statistics tells it, is what this app may still use. A phone's system has gigabytes free
+// when the app is at its own limit; a program that watches the machine's free memory to trim its
+// caches never sees the shortage otherwise. Active memory is the rest of the app's allowance.
+static kern_return_t guest_host_statistics(host_t host,host_flavor_t flavor,host_info_t info,mach_msg_type_number_t *count) {
+    kern_return_t result=host_statistics(host,flavor,info,count);
+    static int wanted=-1; if (wanted<0) wanted=getenv("TOLKARA_HOST_MEMORY_FROM_ALLOWANCE")!=NULL;
+    static _Atomic unsigned told;
+    if (result==KERN_SUCCESS && wanted && flavor==HOST_VM_INFO && info && count && *count>=HOST_VM_INFO_REV0_COUNT) {
+        task_vm_info_data_t now={0}; mach_msg_type_number_t n=TASK_VM_INFO_COUNT;
+        uint64_t left=os_proc_available_memory();
+        if (left && task_info(mach_task_self(),TASK_VM_INFO,(task_info_t)&now,&n)==KERN_SUCCESS) {
+            vm_statistics_data_t *answer=(vm_statistics_data_t *)info;
+            answer->free_count=(natural_t)(left/vm_kernel_page_size);
+            answer->active_count=(natural_t)(now.phys_footprint/vm_kernel_page_size);
+            answer->inactive_count=0; answer->wire_count=0;
+            if (*count>=HOST_VM_INFO_REV1_COUNT) answer->purgeable_count=0;
+            if (*count>=HOST_VM_INFO_REV2_COUNT) answer->speculative_count=0;
+            if (atomic_fetch_add(&told,1)<3) LOG("[native] host_statistics: the application is told %llu MB free (its own allowance left)\n",(unsigned long long)(left>>20));
+        }
+    } else if (atomic_fetch_add(&told,1)<3) LOG("[native] host_statistics(flavor %d) -> %d\n",(int)flavor,result);
+    return result;
+}
 static ssize_t trace_getxattr(const char *path,const char *name,void *value,size_t size,u_int32_t position,int options) {
     ssize_t result=getxattr(path,name,value,size,position,options);
     log_once("[native] [t%u] getxattr(%s) -> %zd errno=%d\n",trace_tid(),name?name:"(null)",result,result<0?errno:0);
@@ -1847,6 +1870,7 @@ static void *hook(const char *name) {
         HOOK("proc_pidfdinfo",trace_proc_pidfdinfo);
         HOOK("host_statistics",trace_host_statistics); HOOK("getxattr",trace_getxattr); HOOK("getrlimit",trace_getrlimit);
         HOOK("wordexp",trace_wordexp); HOOK("getsockname",trace_getsockname); }
+    HOOK("host_statistics",guest_host_statistics);
     HOOK("uname",guest_uname);
     HOOK("setrlimit",guest_setrlimit);
     if (!gsv_enabled() && !gp_active()) { HOOK("_ZNSt3__16chrono12steady_clock3nowEv",guest_steady_now); HOOK("clock_gettime",guest_clock_gettime); }
