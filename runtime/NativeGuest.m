@@ -410,7 +410,8 @@ static void sample_all_threads(unsigned number) {
         char where[512]; describe_caller((void *)pc,where,sizeof where);
         thread_extended_info_data_t extended={0}; mach_msg_type_number_t extendedCount=THREAD_EXTENDED_INFO_COUNT;
         if(thread_info(threads[i],THREAD_EXTENDED_INFO,(thread_info_t)&extended,&extendedCount)!=KERN_SUCCESS) extended.pth_name[0]=0;
-        LOG("[native] thread %u pc=%#lx %s name=%s\n",i,(unsigned long)pc,where,extended.pth_name);
+        LOG("[native] thread %u pc=%#lx %s name=%s cpu=%d%% ran=%llu ms priority=%d\n",i,(unsigned long)pc,where,extended.pth_name,
+            (int)(extended.pth_cpu_usage/10),(unsigned long long)((extended.pth_user_time+extended.pth_system_time)/1000000),(int)extended.pth_curpri);
         if(kr!=KERN_SUCCESS) { mach_port_deallocate(mach_task_self(),threads[i]); continue; }
         // Poor-man's stack: guest frames carry no frame pointers, so scan the
         // live stack and log only words that resolve to code, never the data.
