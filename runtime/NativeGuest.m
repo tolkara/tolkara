@@ -34,6 +34,7 @@ static NativeCodeMemory local_quarantine;
 #include <mach-o/loader.h>
 #import <objc/objc-exception.h>
 #import <objc/runtime.h>
+#include <os/proc.h>
 #include <dirent.h>
 #include <errno.h>
 #include <libkern/OSCacheControl.h>
