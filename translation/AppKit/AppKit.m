@@ -841,9 +841,10 @@ static BOOL AKWindowInputDiagnostics(void) {
     // the same cursor with the same image needs no new picture and no new pointer shape, only
     // its place and whether it shows. What is shown is kept per view: each window has its own
     // picture and pointer shape. A window coming on screen (no notification) always rebuilds.
-    // TOLKARA_CURSOR_REBUILD=1 rebuilds every time, as before.
+    // Off unless TOLKARA_CURSOR_SHORTCUT=1: with it the pointer Tolkara draws moved in jerks in
+    // Path of Exile 2 on an iPad (2026-12-15), for a reason not yet found.
     static int rebuild=-1;
-    if(rebuild<0) rebuild=getenv("TOLKARA_CURSOR_REBUILD")!=NULL;
+    if(rebuild<0) rebuild=getenv("TOLKARA_CURSOR_SHORTCUT")==NULL;
     BOOL hidden=AKCursorIsHidden();
     if(!rebuild && notification && _shownCursor && cursor==_shownCursor && cursor.image==_shownImage) {
         // The pointer is still asked to look again each time, as it always was: UIKit then
