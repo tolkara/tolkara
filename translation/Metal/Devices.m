@@ -1,3 +1,7 @@
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
 #import <Metal/Metal.h>
 #import <Foundation/Foundation.h>
 #import "AKSupport.h"
@@ -94,6 +98,38 @@ static id<MTLLibrary> captureLibrary(id receiver,SEL selector,dispatch_data_t da
     AKTraceMetalLibrary(library);
     return library;
 }
+// Metal keeps a library's bytes for as long as the library lives. Handed over
+// as a copy they are the app's own memory for good (some 140 MB for a large
+// game); handed over as a read-only mapping of a file in Caches they are the
+// file's pages, which the system can drop and read again. The file is written
+// once per library content; anything that fails falls back to the copy.
+static dispatch_data_t libraryInput(NSData *local,NSString *key) {
+    static NSString *folder; static dispatch_once_t once;
+    dispatch_once(&once,^{
+        NSString *caches=NSSearchPathForDirectoriesInDomains(NSCachesDirectory,NSUserDomainMask,YES).firstObject;
+        NSString *path=[caches stringByAppendingPathComponent:@"TolkaraMetalLibraries"];
+        if(caches && !getenv("TOLKARA_METAL_LIBRARY_COPIES") &&
+           [NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]) folder=path;
+    });
+    if(folder && local.length) {
+        NSString *path=[folder stringByAppendingPathComponent:[key stringByAppendingString:@".metallib"]];
+        struct stat status;
+        if((stat(path.fileSystemRepresentation,&status)==0 && (size_t)status.st_size==local.length) || [local writeToFile:path atomically:YES]) {
+            int fd=open(path.fileSystemRepresentation,O_RDONLY);
+            if(fd>=0) {
+                size_t length=local.length;
+                void *mapped=fstat(fd,&status)==0 && (size_t)status.st_size==length ? mmap(NULL,length,PROT_READ,MAP_PRIVATE,fd,0) : MAP_FAILED;
+                close(fd);
+                // The same bytes as the caller's, or the file is not this library's.
+                if(mapped!=MAP_FAILED && memcmp(mapped,local.bytes,length<4096?length:4096)==0)
+                    return dispatch_data_create(mapped,length,NULL,^{ munmap(mapped,length); });
+                if(mapped!=MAP_FAILED) munmap(mapped,length);
+                unlink(path.fileSystemRepresentation);
+            }
+        }
+    }
+    return dispatch_data_create(local.bytes,local.length,NULL,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+}
 static id<MTLLibrary> loadLibrary(id receiver,SEL selector,dispatch_data_t data,NSError *__autoreleasing *error) {
     size_t length=dispatch_data_get_size(data);
     if(!length || length>64*1024*1024) return originalLibraryLoader(receiver,selector,data,error);
@@ -118,7 +154,7 @@ static id<MTLLibrary> loadLibrary(id receiver,SEL selector,dispatch_data_t data,
     // back to a translation made on a Mac, and failing that to a wait for one.
     NSData *local=AKLocalMetalLibraryData(bytes);
     if(local) {
-        dispatch_data_t input=dispatch_data_create(local.bytes,local.length,NULL,DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        dispatch_data_t input=libraryInput(local,key);
         NSError *localError=nil;
         id<MTLLibrary> library=originalLibraryLoader(receiver,selector,input,&localError);
         AKLog(@"On-device Metal library %@: %@%@",key,library?@"loaded":@"rejected",library?@"":[NSString stringWithFormat:@" error=%@",localError]);
