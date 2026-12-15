@@ -29,6 +29,18 @@ int main(void) {
     assert(!gt_address(&tls,(const uint64_t *)((uintptr_t)descriptors+8)));
     descriptors[1][2]=128; assert(!gt_address(&tls,descriptors[1]));
     assert(test_tlv_registers(descriptors[0])==1);
+    // The short path: a served descriptor carries the key, and the thunk then answers by itself
+    // with the same address, on this thread and on a new one (whose storage the full path makes).
+    extern void *guest_tlv_bootstrap(const uint64_t descriptor[3]);
+    descriptors[1][2]=64; gt_short_path=true;
+    assert(descriptors[0][1]==0 && gt_address(&tls,descriptors[0])==main_value);
+    assert(descriptors[0][1]==(GT_KEY_MARK<<32|(uint64_t)tls.key));
+    assert(guest_tlv_bootstrap(descriptors[0])==main_value && test_tlv_registers(descriptors[0])==1);
+    assert(guest_tlv_bootstrap(descriptors[1])==main_value+64 && descriptors[1][1]==descriptors[0][1]);
+    main_value[0]=7; main_value[64]=0;
+    for(size_t i=0;i<8;i++) assert(!pthread_create(&threads[i],NULL,worker,NULL));
+    for(size_t i=0;i<8;i++) assert(!pthread_join(threads[i],NULL));
+    main_value[0]=11; gt_short_path=false; descriptors[0][1]=descriptors[1][1]=0;
     // A second image has storage of its own.
     unsigned char library_template[32]={0}; library_template[16]=5;
     assert(gt_create(&library,library_template,sizeof library_template,16,

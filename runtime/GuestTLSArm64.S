@@ -5,6 +5,21 @@
 .p2align 2
 .globl _guest_tlv_bootstrap
 _guest_tlv_bootstrap:
+    // Short path (see GuestTLS.h): a marked second word is the pthread key of this image's
+    // storage. Only x0, x16 and x17 change, and no flags, as in dyld's own thunk.
+    ldr x16, [x0, #8]
+    lsr x17, x16, #32
+    eor x17, x17, #0xff00
+    cbnz x17, Lfull
+    mov w16, w16
+    mrs x17, TPIDRRO_EL0
+    and x17, x17, #0xfffffffffffffff8
+    ldr x17, [x17, x16, lsl #3]
+    cbz x17, Lfull
+    ldr x16, [x0, #16]
+    add x0, x17, x16
+    ret
+Lfull:
     stp x29, x30, [sp, #-16]!
     mov x29, sp
     sub sp, sp, #640

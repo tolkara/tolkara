@@ -24,8 +24,11 @@ void *gt_address(GuestTLS *tls, const uint64_t descriptor[3]) {
         memcpy(storage,tls->bytes,tls->size);
         if (pthread_setspecific(tls->key,storage)) { free(storage); return NULL; }
     }
+    if (gt_short_path && descriptor[1]!=(GT_KEY_MARK<<32|(uint64_t)tls->key) && (uint64_t)tls->key<=UINT32_MAX)
+        __atomic_store_n((uint64_t *)(uintptr_t)&descriptor[1],GT_KEY_MARK<<32|(uint64_t)tls->key,__ATOMIC_RELEASE);
     return (char *)storage+descriptor[2];
 }
+bool gt_short_path;
 bool gt_register(GTImage *image, const char *name, const void *bytes, size_t size, size_t alignment,
                  uintptr_t descriptors, size_t descriptors_size) {
     if (!image || !descriptors_size || descriptors_size%24 || descriptors_size>UINTPTR_MAX-descriptors) return false;
