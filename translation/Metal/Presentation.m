@@ -37,8 +37,8 @@ static void (*originalMeasuredCommit)(id,SEL);
         double elapsed=time-_start;
         if(elapsed>=5) {
             double gpu=atomic_exchange(&gpuMicros,0)/1000.0, wait=atomic_exchange(&drawableWaitMicros,0)/1000.0; unsigned long long buffers=atomic_exchange(&commandBuffers,0);
-            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
-                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0);
+            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f thermal_state=%ld low_power=%d",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
+                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0,(long)NSProcessInfo.processInfo.thermalState,(int)NSProcessInfo.processInfo.lowPowerModeEnabled);
             _start=time; _frames=0; _slow=0; _longest=0;
         }
     }
