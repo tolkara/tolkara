@@ -18,6 +18,9 @@ static atomic_uint_fast64_t obtained, presented;
 static char captureMarker, captureTarget;
 static char timingMarker;
 static BOOL captureFrames, measureFrames;
+// With --measure-native: GPU time of every command buffer and time spent waiting for a drawable, in microseconds since the last report.
+static atomic_uint_fast64_t gpuMicros, drawableWaitMicros, commandBuffers;
+static void (*originalMeasuredCommit)(id,SEL);
 @interface AKFrameTiming : NSObject
 @property double start, previous, longest;
 @property NSUInteger frames, slow;
@@ -33,7 +36,9 @@ static BOOL captureFrames, measureFrames;
         _longest=MAX(_longest,gap); if(gap>.05)_slow++;
         double elapsed=time-_start;
         if(elapsed>=5) {
-            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow);
+            double gpu=atomic_exchange(&gpuMicros,0)/1000.0, wait=atomic_exchange(&drawableWaitMicros,0)/1000.0; unsigned long long buffers=atomic_exchange(&commandBuffers,0);
+            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
+                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0);
             _start=time; _frames=0; _slow=0; _longest=0;
         }
     }
@@ -44,7 +49,9 @@ extern NSArray *AKRenderStatsForCommand(id command);
 static id<CAMetalDrawable> observedNextDrawable(id layer, SEL selector) {
     // A framebuffer-only drawable cannot be copied for diagnostic readback.
     if(captureFrames) ((CAMetalLayer *)layer).framebufferOnly=NO;
+    CFTimeInterval asked=measureFrames?CACurrentMediaTime():0;
     id<CAMetalDrawable> drawable=originalNextDrawable(layer,selector);
+    if(measureFrames) atomic_fetch_add(&drawableWaitMicros,(uint64_t)((CACurrentMediaTime()-asked)*1e6));
     if(drawable) {
         uint64_t count=atomic_fetch_add(&obtained,1)+1;
         if(count==1 || count==60 || count==600 || count==1800) AKLog(@"Metal drawable %llu acquired: %lux%lu format=%lu",(unsigned long long)count,(unsigned long)drawable.texture.width,(unsigned long)drawable.texture.height,(unsigned long)drawable.texture.pixelFormat);
@@ -107,6 +114,14 @@ static void observedCommit(id<MTLCommandBuffer> command,SEL selector) {
     }
     originalCommit(command,selector);
 }
+static void measuredCommit(id<MTLCommandBuffer> command,SEL selector) {
+    [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        double spent=done.GPUEndTime-done.GPUStartTime;
+        if(spent>0) atomic_fetch_add(&gpuMicros,(uint64_t)(spent*1e6));
+        atomic_fetch_add(&commandBuffers,1);
+    }];
+    originalMeasuredCommit(command,selector);
+}
 static IMP replace(Class cls,SEL selector,IMP implementation) {
     Method method=class_getInstanceMethod(cls,selector); if(!method) return NULL;
     IMP original=method_getImplementation(method);
@@ -122,8 +137,9 @@ void AKInstallMetalPresentationDiagnostics(id<MTLDevice> device) {
         originalNextDrawable=(void *)replace(CAMetalLayer.class,@selector(nextDrawable),(IMP)observedNextDrawable);
         // Timing observes presentation timestamps only. It never enables GPU
         // readback or changes framebuffer flags, even on authentication screens.
-        if(!sample)return;
         id<MTLCommandQueue> queue=[device newCommandQueue]; id<MTLCommandBuffer> command=[queue commandBuffer]; Class cls=object_getClass(command);
+        if(measure && !sample) originalMeasuredCommit=(void *)replace(cls,@selector(commit),(IMP)measuredCommit);
+        if(!sample)return;
         AKInstallRenderDiagnostics(cls);
         originalPresent=(void *)replace(cls,@selector(presentDrawable:),(IMP)observedPresent);
         originalPresentAt=(void *)replace(cls,@selector(presentDrawable:atTime:),(IMP)observedPresentAt);
