@@ -225,6 +225,7 @@ extern void AKInstallMetalPresentationDiagnostics(id<MTLDevice> device);
 extern void AKInstallManagedStorage(Class device);   // opt-in; see ManagedStorage.m
 extern void AKInstallBCTextureFallback(id<MTLDevice> device);   // GPUs without BC; see BCTextures.m
 extern void AKInstallMetalTrace(Class device);       // opt-in; see MetalTrace.m
+extern void AKInstallMetalCensus(id<MTLDevice> device);   // opt-in; see MemoryCensus.m
 static void addDesktopProperties(id<MTLDevice> device) {
     AKInstallMetalPresentationDiagnostics(device);
     Class cls=object_getClass(device);
@@ -237,6 +238,7 @@ static void addDesktopProperties(id<MTLDevice> device) {
         AKInstallManagedStorage(cls);
         AKInstallBCTextureFallback(device);
         AKInstallMetalTrace(cls);
+        AKInstallMetalCensus(device);
     });
     // The GPU's place in the machine, as a Mac with Apple silicon describes it:
     // built in, number 0, neither low power, headless nor removable. Games
