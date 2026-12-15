@@ -495,7 +495,22 @@ static void profile_main_thread(thread_t thread) {
                     Dl_info info={0}; dladdr((void *)pc,&info);
                     const char *leaf=info.dli_fname?strrchr(info.dli_fname,'/'):NULL;
                     bool from_guest=library_in_slots(lr,&slot) || inside((void *)lr,1);
-                    snprintf(key,sizeof key,"%s %.60s%s",leaf?leaf+1:"?",info.dli_sname?info.dli_sname:"?",from_guest?" (called by the application)":"");
+                    // Who is behind a system function: the first frame up the stack that is Tolkara's own or the application's.
+                    char behind[48]="";
+                    uintptr_t fp=arm_thread_state64_get_fp(state);
+                    for (unsigned depth=0;!from_guest && depth<32 && fp && !(fp&7);depth++) {
+                        uintptr_t frame[2]; vm_size_t actual=0;
+                        if (vm_read_overwrite(mach_task_self(),fp,sizeof frame,(vm_address_t)frame,&actual)!=KERN_SUCCESS || actual!=sizeof frame) break;
+                        uintptr_t caller=frame[1]&0x0000ffffffffffffULL;
+                        if (library_in_slots(caller,&slot) || inside((void *)caller,1)) { snprintf(behind,sizeof behind," < the application"); break; }
+                        Dl_info up={0};
+                        if (dladdr((void *)caller,&up) && up.dli_fname && strstr(up.dli_fname,"Tolkara.app/") && (!info.dli_fname || strcmp(up.dli_fname,info.dli_fname))) {
+                            snprintf(behind,sizeof behind," < %.40s",up.dli_sname?up.dli_sname:"Tolkara"); break;
+                        }
+                        if (frame[0]<=fp || frame[0]-fp>8*1024*1024) break;
+                        fp=frame[0];
+                    }
+                    snprintf(key,sizeof key,"%s %.44s%s%s",leaf?leaf+1:"?",info.dli_sname?info.dli_sname:"?",from_guest?" (called by the application)":"",behind);
                 }
                 profile_count(key); total++;
                 thread_basic_info_data_t basic={0}; mach_msg_type_number_t basicCount=THREAD_BASIC_INFO_COUNT;
