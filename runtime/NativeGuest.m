@@ -1315,6 +1315,31 @@ static void heap_logger(uint32_t type, uintptr_t arg1, uintptr_t arg2, uintptr_t
     if (heap_sampled(made)) heap_add(made,releases ? arg3 : arg2);
     pthread_setspecific(heap_busy_key,NULL);
 }
+// TOLKARA_FIND_SELECTOR=<name> (one launch, diagnostic): which Objective-C classes answer a
+// selector, asked of the runtime 45 seconds after start, with the application delegate's class.
+static void find_selector_later(void) {
+    const char *wanted=getenv("TOLKARA_FIND_SELECTOR");
+    if (!wanted || !*wanted) return;
+    SEL selector=sel_registerName(wanted);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,45*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+        unsigned count=0; Class *classes=objc_copyClassList(&count);
+        for (unsigned i=0;i<count;i++) {
+            unsigned methods=0; Method *list=class_copyMethodList(classes[i],&methods);
+            for (unsigned m=0;m<methods;m++) if (method_getName(list[m])==selector)
+                LOG("[native] selector %s: instances of %s answer it (%s)\n",wanted,class_getName(classes[i]),method_getTypeEncoding(list[m])?:"");
+            free(list);
+            list=class_copyMethodList(object_getClass(classes[i]),&methods);
+            for (unsigned m=0;m<methods;m++) if (method_getName(list[m])==selector)
+                LOG("[native] selector %s: the class %s answers it (%s)\n",wanted,class_getName(classes[i]),method_getTypeEncoding(list[m])?:"");
+            free(list);
+        }
+        free(classes);
+        Class application=NSClassFromString(@"NSApplication");
+        id shared=[application respondsToSelector:@selector(sharedApplication)] ? [application performSelector:@selector(sharedApplication)] : nil;
+        id delegate=[shared respondsToSelector:@selector(delegate)] ? [shared performSelector:@selector(delegate)] : nil;
+        LOG("[native] selector %s: the application delegate is a %s\n",wanted,delegate?object_getClassName(delegate):"(none)");
+    });
+}
 static void log_memory_kinds(void);
 static void log_heap_owners(void);
 static void log_heap_use(bool relieve);
@@ -3278,6 +3303,7 @@ bool ng_initialize(const char *path, const char *frameworks, const char *library
     { extern void ng_install_terminate_report(void); ng_install_terminate_report(); }
     guest_time_install();
     heap_owners_install();
+    find_selector_later();
     {
         // Measured, not changed: a Mac's default "C" locale passes bytes above
         // 127 through mbstowcs one to one. Does this system's?
