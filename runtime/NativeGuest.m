@@ -955,6 +955,8 @@ extern void *guest_tlv_bootstrap(const uint64_t descriptor[3]);
 static GTImage guest_tls[1+GL_MAX_LIBRARIES*GP_MAX_PROCESSES];
 static size_t guest_tls_count;
 void *guest_tlv_address(const uint64_t descriptor[3]) {
+    static dispatch_once_t once;
+    dispatch_once(&once,^{ gt_short_path=getenv("TOLKARA_TLS_SLOW")==NULL; });
     const char *owner;
     void *value=gt_find(guest_tls,guest_tls_count,descriptor,&owner);
     if (value) return value;
