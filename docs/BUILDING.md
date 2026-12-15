@@ -354,6 +354,25 @@ for apps started from the library:
   enrolment from step 4; the setup report is `Documents/local-game-setup.txt`.
 - `--sample-native`: samples the guest's threads every 10 seconds and keeps
   crash evidence in `Documents/native-signal.log`.
+- `--measure-native`: every five seconds, a `frame timing` line: frames per
+  second, the longest gap, GPU time and time waiting for a drawable per frame,
+  command buffers per frame, the device's thermal state and low power mode.
+- Per-launch diagnostics and switches, each as `--guest-environment=NAME=1`
+  unless a value is named:
+  `TOLKARA_PROFILE_MAIN=<seconds>` (that long after the application's main
+  starts, where its first thread runs for eight seconds, by image and symbol);
+  `TOLKARA_HEAP_OWNERS` (live heap by owner and by block size, every 15
+  seconds); `TOLKARA_METAL_CENSUS` (live Metal textures, buffers and heaps by
+  kind, every 30 seconds); `TOLKARA_FIND_SELECTOR=<name>` (which classes answer
+  an Objective-C selector); `TOLKARA_BACKING_SCALE=<n>` (caps the screen scale
+  the application is told, for a smaller drawable);
+  `TOLKARA_HOST_MEMORY_FROM_ALLOWANCE` (the machine's free memory, as
+  `host_statistics` tells it, is the app's own allowance left);
+  `TOLKARA_GPU_CORES=<n>` and `TOLKARA_CHIP_NAME=<name>` (another GPU core
+  count and chip name); `TOLKARA_TLS_SLOW` (thread-local lookups take the full
+  path every time, as before the short path); `TOLKARA_CURSOR_REBUILD` (the
+  cursor picture and pointer shape are rebuilt each time the application sets
+  the cursor, even an unchanged one).
 - `--trace-guest`: logs the guest's failed file access (with errno), the
   directories it creates and the environment variables it reads, each distinct
   line once, with paths shortened as elsewhere in the log; a variable's value
