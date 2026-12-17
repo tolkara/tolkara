@@ -1,3 +1,4 @@
+#import <os/lock.h>
 #import "AppKit.h"
 #import "EventMonitors.h"
 #import "Images.h"
@@ -413,6 +414,13 @@ static BOOL AKWindowInputDiagnostics(void) {
     // iPadOS pointer drives the game as before.
     BOOL _rawPointer, _rawCursorActive;
     double _rawSpeed;
+    // The pointer Tolkara draws (raw pointer) moves on the mouse's own queue, so it keeps
+    // its pace when the main thread is busy with the application's frame. The main thread
+    // still takes every step, in order, and gives it to the application as before.
+    // _fast* are shared between the two under _fastLock; _fastPending counts steps the
+    // main thread has not taken yet, while the drawn place runs ahead of _last.
+    os_unfair_lock _fastLock; CGPoint _fastPoint, _fastHot; CGSize _fastBounds, _fastSize;
+    double _fastSpeed; BOOL _fastDraw; unsigned _fastPending; CALayer *_fastLayer;
 }
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
@@ -755,25 +763,64 @@ static BOOL AKWindowInputDiagnostics(void) {
 }
 - (void)mouseConnected:(NSNotification *)notification { [self installMouse:notification.object]; [self captureChanged:nil]; }
 - (void)installMouse:(GCMouse *)mouse {
-    mouse.handlerQueue=dispatch_get_main_queue();
+    // TOLKARA_POINTER_MAIN_THREAD=1: everything on the main thread, as before.
+    static dispatch_queue_t mouseQueue; static dispatch_once_t once;
+    dispatch_once(&once,^{
+        if(!getenv("TOLKARA_POINTER_MAIN_THREAD"))
+            mouseQueue=dispatch_queue_create("tolkara.mouse",dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL,QOS_CLASS_USER_INTERACTIVE,0));
+        AKLog(@"raw mouse handlers on %s",mouseQueue?"their own queue":"the main thread");
+    });
+    BOOL own=mouseQueue!=nil;
+    mouse.handlerQueue=own?mouseQueue:dispatch_get_main_queue();
+    // Every handler's work still happens on the main thread, in the order it arrived.
+    void (^onMain)(dispatch_block_t)=^(dispatch_block_t block) { if(own)dispatch_async(dispatch_get_main_queue(),block); else block(); };
     __weak AKHostView *weakSelf=self;
     mouse.mouseInput.mouseMovedHandler=^(GCMouseInput *input,float dx,float dy) {
-        (void)input; AKHostView *view=weakSelf;
-        if(!view || !view.window.isKeyWindow || ![view usesRelativeMouse])return;
-        [view rawMouseMovedX:dx y:dy];
+        (void)input;
+        if(own) [weakSelf rawMouseDrawnX:dx y:dy];
+        onMain(^{
+            AKHostView *view=weakSelf; if(!view)return;
+            if(own) { os_unfair_lock_lock(&view->_fastLock); if(view->_fastPending)view->_fastPending--; os_unfair_lock_unlock(&view->_fastLock); }
+            if(!view.window.isKeyWindow || ![view usesRelativeMouse]) { if(own)[view positionCursor]; return; }
+            [view rawMouseMovedX:dx y:dy];
+        });
     };
-    mouse.mouseInput.leftButton.pressedChangedHandler=^(GCControllerButtonInput *button,float value,BOOL pressed) { (void)button;(void)value;[weakSelf rawButton:0 pressed:pressed]; };
-    mouse.mouseInput.rightButton.pressedChangedHandler=^(GCControllerButtonInput *button,float value,BOOL pressed) { (void)button;(void)value;[weakSelf rawButton:1 pressed:pressed]; };
-    mouse.mouseInput.scroll.valueChangedHandler=^(GCControllerDirectionPad *pad,float x,float y) {
-        (void)pad;AKHostView *view=weakSelf;if(!view || !view.window.isKeyWindow)return;
+    mouse.mouseInput.leftButton.pressedChangedHandler=^(GCControllerButtonInput *button,float value,BOOL pressed) { (void)button;(void)value;onMain(^{ [weakSelf rawButton:0 pressed:pressed]; }); };
+    mouse.mouseInput.rightButton.pressedChangedHandler=^(GCControllerButtonInput *button,float value,BOOL pressed) { (void)button;(void)value;onMain(^{ [weakSelf rawButton:1 pressed:pressed]; }); };
+    mouse.mouseInput.scroll.valueChangedHandler=^(GCControllerDirectionPad *pad,float x,float y) { (void)pad; onMain(^{
+        AKHostView *view=weakSelf;if(!view || !view.window.isKeyWindow)return;
         NSEvent *event=[NSEvent new];event.window=view.nsWindow;event.type=NSEventTypeScrollWheel;
         event.locationInWindow=view.nsWindow.ak_mouseLocation;event.modifierFlags=view->_mods;
         // GCMouse reports the device's own direction. AppKit's deltas follow
         // natural scrolling, the default on the iPad as on the Mac.
         event.deltaX=event.scrollingDeltaX=-x;event.deltaY=event.scrollingDeltaY=-y;
         event.timestamp=NSProcessInfo.processInfo.systemUptime;[NSApp postEvent:event atStart:NO];
-    };
+    }); };
     AKLog(@"raw mouse input installed");
+}
+// On the mouse's own queue: one step of the mouse moves the drawn pointer at once, by the
+// same rule the main thread applies to _last when the step reaches it (movePointerBy).
+- (void)rawMouseDrawnX:(CGFloat)dx y:(CGFloat)dy {
+    if(!isfinite(dx) || !isfinite(dy))return;
+    os_unfair_lock_lock(&_fastLock);
+    _fastPending++;
+    BOOL draw=_fastDraw && _fastLayer; CGPoint centre=CGPointZero; CALayer *layer=_fastLayer;
+    if(draw) {
+        CGPoint p=CGPointMake(_fastPoint.x+dx*_fastSpeed,_fastPoint.y-dy*_fastSpeed);
+        p.x=MAX(0,MIN(_fastBounds.width-1,p.x)); p.y=MAX(0,MIN(_fastBounds.height-1,p.y));
+        _fastPoint=p;
+        centre=CGPointMake(p.x-_fastHot.x+_fastSize.width/2,p.y-_fastHot.y+_fastSize.height/2);
+    }
+    // The layer is moved under the lock, as the main thread's own placing is, so that
+    // neither puts back an older place over a newer one.
+    if(draw) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        layer.position=centre;
+        [CATransaction commit];
+    }
+    os_unfair_lock_unlock(&_fastLock);
+    if(draw)[CATransaction flush];
 }
 // A mouse's own motion (y up), with the iPadOS pointer locked. A pointer the
 // game holds takes it as it is. The free pointer (raw pointer only) moves by
@@ -874,13 +921,22 @@ static BOOL AKWindowInputDiagnostics(void) {
 - (void)positionCursor {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _cursorView.frame=(CGRect){CGPointMake(_last.x-_cursorHotSpot.x,_last.y-_cursorHotSpot.y),_cursorView.bounds.size};
+    // While steps of the mouse are still on their way here, the drawn pointer is ahead of
+    // _last and stays where its own queue put it; with none on the way the two agree.
+    os_unfair_lock_lock(&_fastLock);
+    if(!_fastPending) _fastPoint=_last;
+    CGPoint drawn=_fastPoint;
+    _fastHot=_cursorHotSpot; _fastSize=_cursorView.bounds.size; _fastBounds=self.bounds.size; _fastSpeed=_rawSpeed; _fastLayer=_cursorView.layer;
+    _cursorView.frame=(CGRect){CGPointMake(drawn.x-_cursorHotSpot.x,drawn.y-_cursorHotSpot.y),_cursorView.bounds.size};
+    os_unfair_lock_unlock(&_fastLock);
     unsigned reasons=(!_pointerInside?1:0) | (AKCursorIsHidden()?2:0) | (!_cursorView.image?4:0);
     // Camera mode touches the game where the finger is: no pointer is drawn,
     // except in a left drag, where the game shows what is being carried on it.
     // Gamepad mode aims with the pointer, so it stays.
     BOOL cameraMode=_touchCursorActive && _touchControls.trackpadEnabled && !_touchControls.cursorMode && !_pressedLeft && !_touchControls.gamepad;
     _cursorView.hidden=!(_softwareCursor || _touchCursorActive || _rawCursorActive) || reasons!=0 || cameraMode;
+    BOOL fastDraw=_rawCursorActive && !_touchCursorActive && !_cursorView.hidden && !AKMouseIsCaptured() && self.window.isKeyWindow;
+    os_unfair_lock_lock(&_fastLock); _fastDraw=fastDraw; os_unfair_lock_unlock(&_fastLock);
     if(reasons!=_cursorVisibilityReasons) { _cursorVisibilityReasons=reasons; AKLog(@"cursor visibility hidden=%d outside=%d game_hidden=%d no_image=%d",reasons!=0,!!(reasons&1),!!(reasons&2),!!(reasons&4)); }
     [CATransaction commit];
     // The desktop client owns a nested event loop. UIKit's outer-loop commit

@@ -372,7 +372,10 @@ for apps started from the library:
   count and chip name); `TOLKARA_TLS_SLOW` (thread-local lookups take the full
   path every time, as before the short path); `TOLKARA_CURSOR_SHORTCUT` (an
   unchanged cursor keeps its picture and pointer shape when the application
-  sets it again; off by default, since the pointer moved in jerks with it).
+  sets it again; off by default, since the pointer moved in jerks with it);
+  `TOLKARA_POINTER_MAIN_THREAD` (with Pointer Acceleration off, the pointer
+  Tolkara draws is moved on the main thread again, at the application's frame
+  rate, instead of on the mouse's own queue).
 - `--trace-guest`: logs the guest's failed file access (with errno), the
   directories it creates and the environment variables it reads, each distinct
   line once, with paths shortened as elsewhere in the log; a variable's value
