@@ -1,10 +1,15 @@
 # Path of Exile 2
 
-**Status: experimental.** On an iPad Pro M5 the game's own updater runs, finds
-the client current and downloads the game data; the client then plays its
-opening cinematic with sound and shows the login screen and the Options
-panel, with keyboard and pointer. Signing in and playing have not been tried.
-See [COMPATIBILITY.md](../../COMPATIBILITY.md).
+**Experimental.** On an iPad Pro M5 you can sign in, select a character and
+play. In December 2026, standing in Clearfell Encampment at low settings gave
+27 fps at native resolution with MetalFX Performance. Ogham Farmlands took
+197 seconds to load on the first visit and 44 seconds on the next. The Mac
+client sometimes quits in town with `Network::DeserialisationFailure`.
+This also happened when running directly on macOS.
+
+On iPhone Duo, sign-in works but iOS can end the game while loading town.
+Even at reduced settings the town needed about 7.7 GB on the iPad, above
+the phone's 6656 MB per-app limit. See [Compatibility](../../COMPATIBILITY.md).
 
 Path of Exile 2 has a macOS arm64 client (version 1.0, December 2026). The same
 application is in the Steam install (`PathOfExileClient.app`) and in the
