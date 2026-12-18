@@ -37,6 +37,25 @@ int main(void) { @autoreleasepool {
     assert(!CGPathContainsPoint(silhouette,NULL,CGPointMake(15,14),false));
     assert(CGPathContainsPoint(silhouette,NULL,CGPointMake(2,2),false));
     CGPathRelease(silhouette);
+    // Repeated snapshots share an outline, but edits, size and hot spot take effect.
+    AKCursorOutline *cache=[AKCursorOutline new];
+    CGPathRef original=[cache copyPathForImage:ring.CGImage size:ring.size hotSpot:CGPointZero];
+    assert(original);
+    CGPathRef repeat=[cache copyPathForImage:ring.CGImage size:ring.size hotSpot:CGPointZero];
+    assert(repeat==original);
+    CGPathRelease(repeat);
+    ring.bitmapData[4*4+3]=255;
+    CGPathRef filled=[cache copyPathForImage:ring.CGImage size:ring.size hotSpot:CGPointZero];
+    assert(CGPathContainsPoint(filled,NULL,CGPointMake(1.5,1.5),false));
+    assert(!CGPathContainsPoint(original,NULL,CGPointMake(1.5,1.5),false));
+    CGPathRelease(filled); CGPathRelease(original);
+    CGPathRef scaled=[cache copyPathForImage:ring.CGImage size:CGSizeMake(6,6) hotSpot:CGPointZero];
+    assert(CGPathGetBoundingBox(scaled).size.width==6);
+    CGPathRelease(scaled);
+    CGPathRef shifted=[cache copyPathForImage:ring.CGImage size:CGSizeMake(6,6) hotSpot:CGPointMake(1,2)];
+    assert(CGPathGetBoundingBox(shifted).origin.y==-2);
+    CGPathRelease(shifted);
+    ring.bitmapData[4*4+3]=64;
     // A small arrow in the corner of a large canvas keeps its own size: only
     // what shows is bounded, not the canvas (Heroes III's HD mod: 128x128).
     NSBitmapImageRep *canvas=[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:128 pixelsHigh:128 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:@"NSDeviceRGBColorSpace" bitmapFormat:0 bytesPerRow:512 bitsPerPixel:32];

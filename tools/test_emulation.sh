@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 mkdir -p build/emulation
 CC=(xcrun clang -std=c11 -D_DARWIN_C_SOURCE -Wall -Wextra -Werror -O1 -g
     -fsanitize=address,undefined -fno-omit-frame-pointer -Iruntime)
+"${CC[@]}" -fobjc-arc -framework Foundation tests/test_guest_time.m -o build/emulation/test_guest_time
+build/emulation/test_guest_time
 "${CC[@]}" tests/test_guest_remote.c -o build/emulation/test_guest_remote
 build/emulation/test_guest_remote
 "${CC[@]}" -Itranslation/AppKit translation/AppKit/TouchTrackpad.c tests/test_touch_trackpad.c -o build/emulation/test_touch_trackpad

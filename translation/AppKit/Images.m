@@ -1,7 +1,15 @@
 #import "Images.h"
 #include <limits.h>
 #include <math.h>
-CGPathRef AKCreateCursorPath(CGImageRef image, CGSize size, CGPoint hotSpot) {
+@implementation AKCursorOutline {
+    NSData *_mask;
+    CGSize _size;
+    CGPoint _hotSpot;
+    size_t _width;
+    CGPathRef _path;
+}
+- (void)dealloc { if(_path) CGPathRelease(_path); }
+- (CGPathRef)copyPathForImage:(CGImageRef)image size:(CGSize)size hotSpot:(CGPoint)hotSpot {
     if(!image || !isfinite(size.width) || !isfinite(size.height) || size.width<=0 || size.height<=0 || !isfinite(hotSpot.x) || !isfinite(hotSpot.y))return NULL;
     // Keep conversion bounded even for malformed or oversized guest images.
     enum { SAMPLES=128 };
@@ -12,6 +20,11 @@ CGPathRef AKCreateCursorPath(CGImageRef image, CGSize size, CGPoint hotSpot) {
     if(!context)return NULL;
     CGContextDrawImage(context,CGRectMake(0,0,width,height),image);
     CGContextRelease(context);
+    // A guest may change the same bitmap in place. Compare the actual sampled
+    // alpha and geometry, never just the cursor or image identity.
+    if(_path && width==_width && width*height==_mask.length &&
+       CGSizeEqualToSize(size,_size) && CGPointEqualToPoint(hotSpot,_hotSpot) &&
+       !memcmp(alpha,_mask.bytes,width*height)) return CGPathRetain(_path);
     // What shows of the cursor, which may be a corner of a larger canvas (the
     // HD mod of Heroes III draws its arrow into 128x128 images), is what the
     // system pointer's size is kept to.
@@ -33,7 +46,16 @@ CGPathRef AKCreateCursorPath(CGImageRef image, CGSize size, CGPoint hotSpot) {
     }
     // Merge adjacent scanlines so the system sees outlines, not pixel strips.
     CGPathRef path=CGPathCreateCopyByNormalizing(runs,false);
-    CGPathRelease(runs);return path;
+    CGPathRelease(runs);
+    if(_path) CGPathRelease(_path);
+    _path=path;
+    _mask=[NSData dataWithBytes:alpha length:width*height];
+    _size=size; _hotSpot=hotSpot; _width=width;
+    return path ? CGPathRetain(path) : NULL;
+}
+@end
+CGPathRef AKCreateCursorPath(CGImageRef image, CGSize size, CGPoint hotSpot) {
+    return [[AKCursorOutline new] copyPathForImage:image size:size hotSpot:hotSpot];
 }
 @implementation NSImageRep
 @end

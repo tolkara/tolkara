@@ -386,6 +386,7 @@ static BOOL AKWindowInputDiagnostics(void) {
 @end
 
 @implementation AKHostView { CGPoint _last; NSEventModifierFlags _mods; BOOL _pressedRight, _pressedLeft, _pointerInside, _softwareCursor; CALayer *_cursorLayer; UIPointerInteraction *_pointer; UIPointerStyle *_gamePointerStyle; unsigned _hoverUpdates, _pointerUpdates, _cursorVisibilityReasons; NSCursor *_shownCursor; NSImage *_shownImage; BOOL _shownHidden; NSTimeInterval _pointerReportTime; CGPoint _cursorHotSpot;
+    AKCursorOutline *_cursorOutline;
     AKTouchControls *_touchControls;
     BOOL _touchCursorActive, _touchCursorInitialized, _pressedMiddle;
     NSTimeInterval _lastTouchClickTime;
@@ -922,7 +923,8 @@ static BOOL AKWindowInputDiagnostics(void) {
     [CATransaction commit];
     _gamePointerStyle=nil;
     if(!_softwareCursor && image) {
-        CGPathRef path=AKCreateCursorPath(image,cursor.image.size,cursor.hotSpot);
+        if(!_cursorOutline) _cursorOutline=[AKCursorOutline new];
+        CGPathRef path=[_cursorOutline copyPathForImage:image size:cursor.image.size hotSpot:cursor.hotSpot];
         if(path) {
             _gamePointerStyle=[UIPointerStyle styleWithShape:[UIPointerShape shapeWithPath:[UIBezierPath bezierPathWithCGPath:path]] constrainedAxes:UIAxisNeither];
             CGPathRelease(path);
