@@ -5,6 +5,7 @@
 #import <objc/runtime.h>
 #import "AKSupport.h"
 #include <stdatomic.h>
+#include "FramePacing.h"
 #include <dlfcn.h>
 
 // Development-only presentation evidence. All normal execution stays native.
@@ -26,19 +27,22 @@ static void (*originalMeasuredCommit)(id,SEL);
 @property NSUInteger frames, slow;
 - (void)presentedAt:(double)time;
 @end
-@implementation AKFrameTiming
+@implementation AKFrameTiming { AKFramePacing _pacing; }
 - (void)presentedAt:(double)time {
     if(time<=0)return;
     @synchronized(self) {
         if(!_start) { _start=_previous=time; return; }
         if(time<=_previous)return;
         double gap=time-_previous; _previous=time; _frames++;
+        AKRecordGap(&_pacing,gap);
         _longest=MAX(_longest,gap); if(gap>.05)_slow++;
         double elapsed=time-_start;
         if(elapsed>=5) {
             double gpu=atomic_exchange(&gpuMicros,0)/1000.0, wait=atomic_exchange(&drawableWaitMicros,0)/1000.0; unsigned long long buffers=atomic_exchange(&commandBuffers,0);
-            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f thermal_state=%ld low_power=%d",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
-                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0,(long)NSProcessInfo.processInfo.thermalState,(int)NSProcessInfo.processInfo.lowPowerModeEnabled);
+            double p95, p99; AKGapPercentiles(&_pacing,&p95,&p99);
+            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f thermal_state=%ld low_power=%d p95_ms=%.2f p99_ms=%.2f late_60=%zu frames=%lu",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
+                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0,(long)NSProcessInfo.processInfo.thermalState,(int)NSProcessInfo.processInfo.lowPowerModeEnabled,p95,p99,_pacing.late,(unsigned long)_frames);
+            _pacing.count=_pacing.late=0;
             _start=time; _frames=0; _slow=0; _longest=0;
         }
     }

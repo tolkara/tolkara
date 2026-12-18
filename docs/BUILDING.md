@@ -357,6 +357,9 @@ for apps started from the library:
 - `--measure-native`: every five seconds, a `frame timing` line: frames per
   second, the longest gap, GPU time and time waiting for a drawable per frame,
   command buffers per frame, the device's thermal state and low power mode.
+  `p95_ms` and `p99_ms` report the 95th and 99th percentile presentation gaps.
+  `late_60` counts gaps longer than 16.67 ms plus 0.5 ms of timestamp tolerance
+  out of `frames` intervals. GPU time sums command buffers, which may overlap.
 - Per-launch diagnostics and switches, each as `--guest-environment=NAME=1`
   unless a value is named:
   `TOLKARA_PROFILE_MAIN=<seconds>` (that long after the application's main
