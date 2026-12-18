@@ -385,7 +385,7 @@ static BOOL AKWindowInputDiagnostics(void) {
 @property (nonatomic, weak) NSWindow *nsWindow;
 @end
 
-@implementation AKHostView { CGPoint _last; NSEventModifierFlags _mods; BOOL _pressedRight, _pressedLeft, _pointerInside, _softwareCursor; UIImageView *_cursorView; UIPointerInteraction *_pointer; UIPointerStyle *_gamePointerStyle; unsigned _hoverUpdates, _pointerUpdates, _cursorVisibilityReasons; NSCursor *_shownCursor; NSImage *_shownImage; BOOL _shownHidden; NSTimeInterval _pointerReportTime; CGPoint _cursorHotSpot;
+@implementation AKHostView { CGPoint _last; NSEventModifierFlags _mods; BOOL _pressedRight, _pressedLeft, _pointerInside, _softwareCursor; CALayer *_cursorLayer; UIPointerInteraction *_pointer; UIPointerStyle *_gamePointerStyle; unsigned _hoverUpdates, _pointerUpdates, _cursorVisibilityReasons; NSCursor *_shownCursor; NSImage *_shownImage; BOOL _shownHidden; NSTimeInterval _pointerReportTime; CGPoint _cursorHotSpot;
     AKTouchControls *_touchControls;
     BOOL _touchCursorActive, _touchCursorInitialized, _pressedMiddle;
     NSTimeInterval _lastTouchClickTime;
@@ -409,7 +409,7 @@ static BOOL AKWindowInputDiagnostics(void) {
     // Raw pointer (pointer acceleration switched off, AKPointerAccelerationEnabled):
     // with a mouse attached the iPadOS pointer stays locked, as it is while a
     // game captures it, and the free pointer too moves by the mouse's own
-    // motion times _rawSpeed. iPadOS draws no pointer then; _cursorView does.
+    // motion times _rawSpeed. iPadOS draws no pointer then; _cursorLayer does.
     // Where iPadOS grants no lock (a window that is not full screen), the
     // iPadOS pointer drives the game as before.
     BOOL _rawPointer, _rawCursorActive;
@@ -420,7 +420,7 @@ static BOOL AKWindowInputDiagnostics(void) {
     // _fast* are shared between the two under _fastLock; _fastPending counts steps the
     // main thread has not taken yet, while the drawn place runs ahead of _last.
     os_unfair_lock _fastLock; CGPoint _fastPoint, _fastHot; CGSize _fastBounds, _fastSize;
-    double _fastSpeed; BOOL _fastDraw; unsigned _fastPending; CALayer *_fastLayer;
+    double _fastSpeed; BOOL _fastDraw; unsigned _fastPending;
 }
 - (instancetype)initWithFrame:(CGRect)f {
     if ((self = [super initWithFrame:f])) {
@@ -434,8 +434,9 @@ static BOOL AKWindowInputDiagnostics(void) {
         AKLog(@"cursor presentation=%@",_softwareCursor?@"software overlay":@"native iPad pointer");
         _rawPointer=!AKPointerAccelerationEnabled(); _rawSpeed=AKPointerSpeed();
         if(_rawPointer) AKLog(@"pointer acceleration off: raw mouse pointer, speed %.2f",_rawSpeed);
-        _cursorView=[UIImageView new]; _cursorView.userInteractionEnabled=NO;
-        _cursorView.layer.zPosition=100000; _cursorView.hidden=YES; [self addSubview:_cursorView];
+        // Only move a standalone layer off main. A UIView backing layer belongs to UIKit.
+        _cursorLayer=[CALayer layer];
+        _cursorLayer.zPosition=100000; _cursorLayer.hidden=YES; [self.layer addSublayer:_cursorLayer];
         _pointer=[[UIPointerInteraction alloc] initWithDelegate:self]; [self addInteraction:_pointer];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(cursorChanged:) name:@"AKCursorDidChange" object:nil];
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(captureChanged:) name:@"AKMouseCaptureDidChange" object:nil];
@@ -777,6 +778,7 @@ static BOOL AKWindowInputDiagnostics(void) {
     __weak AKHostView *weakSelf=self;
     mouse.mouseInput.mouseMovedHandler=^(GCMouseInput *input,float dx,float dy) {
         (void)input;
+        if(!isfinite(dx) || !isfinite(dy))return;
         if(own) [weakSelf rawMouseDrawnX:dx y:dy];
         onMain(^{
             AKHostView *view=weakSelf; if(!view)return;
@@ -804,7 +806,7 @@ static BOOL AKWindowInputDiagnostics(void) {
     if(!isfinite(dx) || !isfinite(dy))return;
     os_unfair_lock_lock(&_fastLock);
     _fastPending++;
-    BOOL draw=_fastDraw && _fastLayer; CGPoint centre=CGPointZero; CALayer *layer=_fastLayer;
+    BOOL draw=_fastDraw; CGPoint centre=CGPointZero;
     if(draw) {
         CGPoint p=CGPointMake(_fastPoint.x+dx*_fastSpeed,_fastPoint.y-dy*_fastSpeed);
         p.x=MAX(0,MIN(_fastBounds.width-1,p.x)); p.y=MAX(0,MIN(_fastBounds.height-1,p.y));
@@ -816,7 +818,7 @@ static BOOL AKWindowInputDiagnostics(void) {
     if(draw) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
-        layer.position=centre;
+        _cursorLayer.position=centre;
         [CATransaction commit];
     }
     os_unfair_lock_unlock(&_fastLock);
@@ -904,8 +906,20 @@ static BOOL AKWindowInputDiagnostics(void) {
     _shownHidden=hidden;
     _shownCursor=cursor; _shownImage=cursor.image;
     CGImageRef image=[cursor.image CGImageForProposedRect:NULL context:nil hints:nil];
-    _cursorView.image = image ? [UIImage imageWithCGImage:image] :
-        [[UIImage systemImageNamed:@"cursorarrow"] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    CGSize size=image ? cursor.image.size : CGSizeMake(18,24);
+    static UIImage *arrow;
+    if(!image && !arrow) {
+        // SF Symbols need rasterizing before they can be used as layer contents.
+        UIImage *symbol=[[UIImage systemImageNamed:@"cursorarrow"] imageWithTintColor:UIColor.whiteColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+        arrow=[[[UIGraphicsImageRenderer alloc] initWithSize:size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
+            [symbol drawInRect:(CGRect){CGPointZero,size}];
+        }];
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _cursorLayer.contents=(__bridge id)(image ?: arrow.CGImage);
+    _cursorLayer.bounds=(CGRect){CGPointZero,size};
+    [CATransaction commit];
     _gamePointerStyle=nil;
     if(!_softwareCursor && image) {
         CGPathRef path=AKCreateCursorPath(image,cursor.image.size,cursor.hotSpot);
@@ -914,7 +928,6 @@ static BOOL AKWindowInputDiagnostics(void) {
             CGPathRelease(path);
         }
     }
-    _cursorView.bounds=(CGRect){CGPointZero,image ? cursor.image.size : CGSizeMake(18, 24)};
     _cursorHotSpot=image ? cursor.hotSpot : CGPointZero;   // the fallback arrow's tip is its corner
     [self positionCursor]; [_pointer invalidate];
 }
@@ -926,16 +939,16 @@ static BOOL AKWindowInputDiagnostics(void) {
     os_unfair_lock_lock(&_fastLock);
     if(!_fastPending) _fastPoint=_last;
     CGPoint drawn=_fastPoint;
-    _fastHot=_cursorHotSpot; _fastSize=_cursorView.bounds.size; _fastBounds=self.bounds.size; _fastSpeed=_rawSpeed; _fastLayer=_cursorView.layer;
-    _cursorView.frame=(CGRect){CGPointMake(drawn.x-_cursorHotSpot.x,drawn.y-_cursorHotSpot.y),_cursorView.bounds.size};
+    _fastHot=_cursorHotSpot; _fastSize=_cursorLayer.bounds.size; _fastBounds=self.bounds.size; _fastSpeed=_rawSpeed;
+    _cursorLayer.frame=(CGRect){CGPointMake(drawn.x-_cursorHotSpot.x,drawn.y-_cursorHotSpot.y),_cursorLayer.bounds.size};
     os_unfair_lock_unlock(&_fastLock);
-    unsigned reasons=(!_pointerInside?1:0) | (AKCursorIsHidden()?2:0) | (!_cursorView.image?4:0);
+    unsigned reasons=(!_pointerInside?1:0) | (AKCursorIsHidden()?2:0) | (!_cursorLayer.contents?4:0);
     // Camera mode touches the game where the finger is: no pointer is drawn,
     // except in a left drag, where the game shows what is being carried on it.
     // Gamepad mode aims with the pointer, so it stays.
     BOOL cameraMode=_touchCursorActive && _touchControls.trackpadEnabled && !_touchControls.cursorMode && !_pressedLeft && !_touchControls.gamepad;
-    _cursorView.hidden=!(_softwareCursor || _touchCursorActive || _rawCursorActive) || reasons!=0 || cameraMode;
-    BOOL fastDraw=_rawCursorActive && !_touchCursorActive && !_cursorView.hidden && !AKMouseIsCaptured() && self.window.isKeyWindow;
+    _cursorLayer.hidden=!(_softwareCursor || _touchCursorActive || _rawCursorActive) || reasons!=0 || cameraMode;
+    BOOL fastDraw=_rawCursorActive && !_touchCursorActive && !_cursorLayer.hidden && !AKMouseIsCaptured() && self.window.isKeyWindow;
     os_unfair_lock_lock(&_fastLock); _fastDraw=fastDraw; os_unfair_lock_unlock(&_fastLock);
     if(reasons!=_cursorVisibilityReasons) { _cursorVisibilityReasons=reasons; AKLog(@"cursor visibility hidden=%d outside=%d game_hidden=%d no_image=%d",reasons!=0,!!(reasons&1),!!(reasons&2),!!(reasons&4)); }
     [CATransaction commit];

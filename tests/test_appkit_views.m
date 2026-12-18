@@ -58,6 +58,8 @@ extern void AKSetWindowProcess(NSWindow *window,size_t slot);
 - (void)postKeys:(NSSet *)presses down:(BOOL)down;
 - (void)postRelativeMouseX:(CGFloat)dx y:(CGFloat)dy;
 - (void)rawMouseMovedX:(CGFloat)dx y:(CGFloat)dy;
+- (void)rawMouseDrawnX:(CGFloat)dx y:(CGFloat)dy;
+- (void)positionCursor;
 - (BOOL)wantsPointerLock;
 - (void)anchorChanged:(NSNotification *)notification;
 - (void)touchMoveBy:(CGPoint)delta;
@@ -465,6 +467,28 @@ int main(void) { @autoreleasepool {
     // The iPadOS pointer is only locked for a mouse (the simulator has one
     // while it captures the Mac's pointer).
     assert([rawHost wantsPointerLock] == ([[NSClassFromString(@"GCMouse") valueForKey:@"mice"] count] > 0));
+    // A queued burst can move the drawn cursor before main delivers the events.
+    // The fixture has no key window, so enable drawing explicitly.
+    [(UIView *)rawHost setFrame:CGRectMake(0,0,200,100)];
+    [rawHost setValue:[NSValue valueWithCGPoint:CGPointMake(10,20)] forKey:@"_last"];
+    [rawHost positionCursor];
+    CALayer *cursorLayer=[rawHost valueForKey:@"_cursorLayer"];
+    assert(cursorLayer && !cursorLayer.delegate);
+    [rawHost setValue:@YES forKey:@"_fastDraw"];
+    dispatch_group_t burst=dispatch_group_create();
+    dispatch_group_async(burst,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^{
+        [rawHost rawMouseDrawnX:1000 y:1000];
+        [rawHost rawMouseDrawnX:-4 y:-6];
+        [rawHost rawMouseDrawnX:NAN y:1];
+    });
+    assert(dispatch_group_wait(burst,dispatch_time(DISPATCH_TIME_NOW,5*NSEC_PER_SEC))==0);
+    assert([[rawHost valueForKey:@"_fastPending"] unsignedIntValue]==2);
+    assert(CGPointEqualToPoint(cursorLayer.frame.origin,CGPointMake(197,3)));
+    [rawHost positionCursor];
+    assert(CGPointEqualToPoint(cursorLayer.frame.origin,CGPointMake(197,3)));
+    [rawHost setValue:@0 forKey:@"_fastPending"];
+    [rawHost positionCursor];
+    assert(CGPointEqualToPoint(cursorLayer.frame.origin,CGPointMake(10,20)));
     [defaults setDouble:0 forKey:AKPointerSpeedDefaultsKey];
     assert(AKPointerSpeed() == 1);
     [defaults removeObjectForKey:AKPointerAccelerationDefaultsKey];
