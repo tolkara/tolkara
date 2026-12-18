@@ -4,6 +4,10 @@
 // Converts cursor alpha to a vector silhouette for native pointer motion; what
 // shows of it is kept within 32 points.
 CGPathRef AKCreateCursorPath(CGImageRef image, CGSize size, CGPoint hotSpot) CF_RETURNS_RETAINED;
+// One entry per host view. Main thread only.
+@interface AKCursorOutline : NSObject
+- (CGPathRef)copyPathForImage:(CGImageRef)image size:(CGSize)size hotSpot:(CGPoint)hotSpot CF_RETURNS_RETAINED;
+@end
 @interface NSImageRep : AKStubObject
 @property CGSize size;
 @property NSInteger pixelsWide, pixelsHigh, bitsPerSample;
