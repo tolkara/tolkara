@@ -1,5 +1,6 @@
 """The in-app NIBArchive reader against tools/inspect_nib.py, on synthetic nibs."""
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -57,15 +58,19 @@ def blob_fixture(size):
     for table in tables:header+=[1,offset];offset+=len(table)
     return b'NIBArchive'+struct.pack('<10I',*header)+b''.join(tables)
 class InAppNibTests(unittest.TestCase):
-    def in_app(self,data,*command):
+    def in_app(self,data):
         path=IN_APP.parent/'nib-fixture.nib';path.write_bytes(data)
-        return subprocess.run([*command,str(IN_APP),str(path)],capture_output=True,text=True)
+        return subprocess.run([str(IN_APP),str(path)],capture_output=True,text=True)
     def resident(self,data):
-        result=self.in_app(data,'/usr/bin/time','-l')
-        self.assertEqual(result.returncode,0,result.stderr)
-        for line in result.stderr.splitlines():
-            if line.strip().endswith('maximum resident set size'):return int(line.split()[0])
-        self.fail('no resident size reported')
+        # Darwin reports peak RSS in bytes. Read it for this child only, without
+        # /usr/bin/time -l which also requires access to sysctl kern.clockrate.
+        path=IN_APP.parent/'nib-fixture.nib';path.write_bytes(data)
+        actions=[(os.POSIX_SPAWN_OPEN,1,os.devnull,os.O_WRONLY,0)]
+        pid=os.posix_spawn(str(IN_APP),[str(IN_APP),str(path)],os.environ,file_actions=actions)
+        _,status,usage=os.wait4(pid,0)
+        self.assertEqual(os.waitstatus_to_exitcode(status),0)
+        self.assertGreater(usage.ru_maxrss,0)
+        return usage.ru_maxrss
     def test_agrees_with_the_build_time_reader(self):
         # A value of every kind, not just the table shape.
         for data in (fixture(),typed_fixture(),blob_fixture(4<<20)):

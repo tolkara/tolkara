@@ -18,6 +18,16 @@
 > Tolkara's arm64 Wine and FEX, no Rosetta involved ("The main menu,
 > 2026-09-26 evening").
 
+## December 2026 runtime update
+
+`tools/build_windows_runtime.sh` now defaults to Wine 12.0-rc2
+(`tolkara/darwin-arm64-12.0-rc2`) and FEX-2612.1
+(`tolkara/darwin-arm64-2612.1`). The Mac probes exercised x86-64 and 32-bit
+programs. Game launches on iPad and reuse of existing Wine prefixes still
+need verification with these builds. The device results below and the
+[Path of Exile 2 results](../profiles/path-of-exile-2-windows) used earlier
+runtime builds.
+
 ## The stack
 
 Tolkara runs unmodified arm64 macOS executables. Wine is one: on macOS it is a
