@@ -360,6 +360,11 @@ for apps started from the library:
   `p95_ms` and `p99_ms` report the 95th and 99th percentile presentation gaps.
   `late_60` counts gaps longer than 16.67 ms plus 0.5 ms of timestamp tolerance
   out of `frames` intervals. GPU time sums command buffers, which may overlap.
+  `gpu_union_ms_per_frame` counts overlapping intervals once for buffers
+  completed in the reporting window. This estimates coverage, not utilization.
+  Check `gpu_invalid_or_dropped` for missing or excess intervals (8192 disjoint
+  ranges per report). `cpu_cores` is process user and system CPU seconds per
+  elapsed second across all threads, or -1 if unavailable.
 - Per-launch diagnostics and switches, each as `--guest-environment=NAME=1`
   unless a value is named:
   `TOLKARA_PROFILE_MAIN=<seconds>` (that long after the application's main

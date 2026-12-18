@@ -6,6 +6,8 @@
 #import "AKSupport.h"
 #include <stdatomic.h>
 #include "FramePacing.h"
+#include <os/lock.h>
+#include <sys/resource.h>
 #include <dlfcn.h>
 
 // Development-only presentation evidence. All normal execution stays native.
@@ -20,28 +22,49 @@ static char captureMarker, captureTarget;
 static char timingMarker;
 static BOOL captureFrames, measureFrames;
 // With --measure-native: GPU time of every command buffer and time spent waiting for a drawable, in microseconds since the last report.
-static atomic_uint_fast64_t gpuMicros, drawableWaitMicros, commandBuffers;
+static atomic_uint_fast64_t drawableWaitMicros;
+static double gpuSeconds;
+static unsigned long long commandBuffers;
+static os_unfair_lock gpuLock = OS_UNFAIR_LOCK_INIT;
+static AKGPUIntervals intervals;
+static double processSeconds(void) {
+    struct rusage usage;
+    if (getrusage(RUSAGE_SELF, &usage)) return -1;
+    return usage.ru_utime.tv_sec + usage.ru_stime.tv_sec +
+        (usage.ru_utime.tv_usec + usage.ru_stime.tv_usec) * 1e-6;
+}
 static void (*originalMeasuredCommit)(id,SEL);
 @interface AKFrameTiming : NSObject
 @property double start, previous, longest;
 @property NSUInteger frames, slow;
 - (void)presentedAt:(double)time;
 @end
-@implementation AKFrameTiming { AKFramePacing _pacing; }
+@implementation AKFrameTiming { AKFramePacing _pacing; double _cpuStart; }
 - (void)presentedAt:(double)time {
     if(time<=0)return;
     @synchronized(self) {
-        if(!_start) { _start=_previous=time; return; }
+        if(!_start) { _start=_previous=time; _cpuStart=processSeconds(); return; }
         if(time<=_previous)return;
         double gap=time-_previous; _previous=time; _frames++;
         AKRecordGap(&_pacing,gap);
         _longest=MAX(_longest,gap); if(gap>.05)_slow++;
         double elapsed=time-_start;
         if(elapsed>=5) {
-            double gpu=atomic_exchange(&gpuMicros,0)/1000.0, wait=atomic_exchange(&drawableWaitMicros,0)/1000.0; unsigned long long buffers=atomic_exchange(&commandBuffers,0);
+            double cpu = processSeconds();
+            double cores = _cpuStart >= 0 && cpu >= _cpuStart ? (cpu-_cpuStart)/elapsed : -1;
+            _cpuStart = cpu;
+            double wait = atomic_exchange(&drawableWaitMicros,0)/1000.0;
+            os_unfair_lock_lock(&gpuLock);
+            double gpu = gpuSeconds * 1000;
+            double coverage = AKGPUCoverage(&intervals) * 1000;
+            size_t dropped = intervals.dropped;
+            unsigned long long buffers = commandBuffers;
+            intervals.count = intervals.dropped = commandBuffers = 0;
+            gpuSeconds = 0;
+            os_unfair_lock_unlock(&gpuLock);
             double p95, p99; AKGapPercentiles(&_pacing,&p95,&p99);
-            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f thermal_state=%ld low_power=%d p95_ms=%.2f p99_ms=%.2f late_60=%zu frames=%lu",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
-                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0,(long)NSProcessInfo.processInfo.thermalState,(int)NSProcessInfo.processInfo.lowPowerModeEnabled,p95,p99,_pacing.late,(unsigned long)_frames);
+            AKLog(@"frame timing seconds=%.2f fps=%.1f max_gap_ms=%.1f gaps_over_50ms=%lu gpu_ms_per_frame=%.1f drawable_wait_ms_per_frame=%.1f command_buffers_per_frame=%.1f thermal_state=%ld low_power=%d p95_ms=%.2f p99_ms=%.2f late_60=%zu frames=%lu gpu_union_ms_per_frame=%.2f gpu_invalid_or_dropped=%zu cpu_cores=%.2f",elapsed,_frames/elapsed,_longest*1000,(unsigned long)_slow,
+                  _frames?gpu/_frames:0,_frames?wait/_frames:0,_frames?(double)buffers/_frames:0,(long)NSProcessInfo.processInfo.thermalState,(int)NSProcessInfo.processInfo.lowPowerModeEnabled,p95,p99,_pacing.late,(unsigned long)_frames,coverage/_frames,dropped,cores);
             _pacing.count=_pacing.late=0;
             _start=time; _frames=0; _slow=0; _longest=0;
         }
@@ -120,9 +143,12 @@ static void observedCommit(id<MTLCommandBuffer> command,SEL selector) {
 }
 static void measuredCommit(id<MTLCommandBuffer> command,SEL selector) {
     [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        double spent=done.GPUEndTime-done.GPUStartTime;
-        if(spent>0) atomic_fetch_add(&gpuMicros,(uint64_t)(spent*1e6));
-        atomic_fetch_add(&commandBuffers,1);
+        double start = done.GPUStartTime, end = done.GPUEndTime;
+        os_unfair_lock_lock(&gpuLock);
+        AKRecordGPU(&intervals,start,end);
+        if (start > 0 && end > start && isfinite(end)) gpuSeconds += end-start;
+        commandBuffers++;
+        os_unfair_lock_unlock(&gpuLock);
     }];
     originalMeasuredCommit(command,selector);
 }
