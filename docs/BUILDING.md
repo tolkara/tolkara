@@ -367,6 +367,9 @@ for apps started from the library:
   elapsed second across all threads, or -1 if unavailable.
 - Per-launch diagnostics and switches, each as `--guest-environment=NAME=1`
   unless a value is named:
+  `TOLKARA_MTK_TIMER=1` tests a main run loop timer for continuous MTKView
+  drawing at up to 60 fps. Overdue frames can start between display ticks.
+  The default remains CADisplayLink.
   `TOLKARA_PROFILE_MAIN=<seconds>` (that long after the application's main
   starts, where its first thread runs for eight seconds, by image and symbol);
   `TOLKARA_HEAP_OWNERS` (live heap by owner and by block size, every 15

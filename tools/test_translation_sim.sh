@@ -32,8 +32,8 @@ xcrun simctl spawn "$SIM_ID" "$PWD/build/emulation/test_audio_hardware_pool"
     -framework Foundation -framework AVFAudio -framework AudioToolbox -framework CoreAudio -o build/emulation/test_session_audio
 SIMCTL_CHILD_TOLKARA_SESSION_AUDIO_ONLY=1 xcrun simctl spawn "$SIM_ID" "$PWD/build/emulation/test_session_audio"
 SIMCTL_CHILD_TOLKARA_SESSION_AUDIO_ONLY=1 xcrun simctl spawn "$SIM_ID" "$PWD/build/emulation/test_audio_hardware"
-"${CC[@]}" -Itranslation/AppKit translation/AKSupport/AKSupport.m translation/AppKit/*.m translation/AppKit/*.c tests/test_appkit_views.m \
-    $(cat translation/AppKit/ldflags) -o build/emulation/test_appkit_views
+"${CC[@]}" -Itranslation/AppKit translation/AKSupport/AKSupport.m translation/AppKit/*.m translation/AppKit/*.c translation/MetalKit/MetalKit.m tests/test_appkit_views.m \
+    $(cat translation/AppKit/ldflags) -framework Metal -o build/emulation/test_appkit_views
 xcrun simctl spawn "$SIM_ID" "$PWD/build/emulation/test_appkit_views"
 
 "${CC[@]}" translation/AKSupport/AKSupport.m tests/test_audio_callback_lifetime.m \

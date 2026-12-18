@@ -188,7 +188,29 @@ static void touch_layout_tests(void) {
     check_touch_layout(AKTouchLayoutFor(CGSizeMake(512, 700), UIEdgeInsetsZero, none), CGSizeMake(512, 700), UIEdgeInsetsZero, 1);
 }
 
+static void testFrameTimer(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:CGRectMake(0,0,80,50) styleMask:0 backing:2 defer:NO];
+    setenv("TOLKARA_MTK_TIMER","1",1);
+    NSView *view = [[NSClassFromString(@"AKMTKView") alloc] initWithFrame:window.frame];
+    unsetenv("TOLKARA_MTK_TIMER");
+    assert(view && ![view valueForKey:@"timer"]);
+    window.contentView = view;
+    NSTimer *timer = [view valueForKey:@"timer"];
+    assert(timer.valid && ![view valueForKey:@"link"]);
+    [timer fire];
+    NSTimer *next = [view valueForKey:@"timer"];
+    assert(next != timer && next.valid);
+    [view setValue:@YES forKey:@"paused"];
+    assert(!next.valid && ![view valueForKey:@"timer"]);
+    [view setValue:@NO forKey:@"paused"];
+    next = [view valueForKey:@"timer"];
+    assert(next.valid);
+    window.contentView = [[NSView alloc] initWithFrame:window.frame];
+    assert(!next.valid);
+}
+
 int main(void) { @autoreleasepool {
+    testFrameTimer();
     // A transparent desktop popup must not acquire an opaque black UIKit
     // backing. Exercise both properties against the actual host surfaces.
     NSWindow *popup=[[NSWindow alloc] initWithContentRect:CGRectMake(0,0,80,100) styleMask:0 backing:0 defer:NO];

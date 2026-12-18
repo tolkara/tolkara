@@ -39,7 +39,7 @@ __attribute__((objc_runtime_name("AKMTKView"))) @interface MTKView : NSView
 - (void)draw;
 @end
 
-@implementation MTKView { id<CAMetalDrawable> _drawable; id<MTLTexture> _depth, _multisample; CADisplayLink *_link; BOOL _drawing; }
+@implementation MTKView { id<CAMetalDrawable> _drawable; id<MTLTexture> _depth, _multisample; CADisplayLink *_link; NSTimer *_timer; BOOL _drawing, _timerMode; }
 - (instancetype)initWithFrame:(CGRect)frame { return [self initWithFrame:frame device:nil]; }
 - (instancetype)initWithFrame:(CGRect)frame device:(id<MTLDevice>)device {
     if ((self = [super initWithFrame:frame])) {
@@ -49,13 +49,16 @@ __attribute__((objc_runtime_name("AKMTKView"))) @interface MTKView : NSView
         _depthStencilAttachmentTextureUsage = MTLTextureUsageRenderTarget;
         _multisampleColorAttachmentTextureUsage = MTLTextureUsageRenderTarget;
         _depthStencilStorageMode = MTLStorageModePrivate;
+        const char *timerMode = getenv("TOLKARA_MTK_TIMER");
+        _timerMode = timerMode && !strcmp(timerMode, "1");
+        if (_timerMode) AKLog(@"MTKView testing timer pacing up to 60 fps");
         self.wantsLayer = YES;
         self.device = device;
         AKLog(@"MTKView created %.0fx%.0f", frame.size.width, frame.size.height);
     }
     return self;
 }
-- (void)dealloc { [_link invalidate]; }
+- (void)dealloc { [_link invalidate]; [_timer invalidate]; }
 - (CALayer *)makeBackingLayer {
     CAMetalLayer *layer = [CAMetalLayer layer];
     layer.pixelFormat = _colorPixelFormat ?: MTLPixelFormatBGRA8Unorm;
@@ -99,9 +102,34 @@ __attribute__((objc_runtime_name("AKMTKView"))) @interface MTKView : NSView
     _preferredFramesPerSecond = rate;
     if (_link && rate > 0) _link.preferredFrameRateRange = CAFrameRateRangeMake(MIN(30, rate), rate, rate);
 }
+// Opt-in experiment. If drawing runs past its deadline, let the run loop
+// process input and start the next frame without waiting for a display tick.
+// One pending timer per view, no catch-up burst after a slow frame.
+- (void)ak_scheduleFrame:(double)delay {
+    __weak MTKView *weakView = self;
+    _timer = [NSTimer timerWithTimeInterval:delay repeats:NO block:^(NSTimer *timer) {
+        MTKView *view = weakView;
+        if (!view || view->_timer != timer) return;
+        double start = CACurrentMediaTime();
+        if (UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+            [view draw];
+        // The delegate may have paused or detached the view during draw.
+        if (view->_timer != timer) return;
+        NSInteger rate = view.preferredFramesPerSecond;
+        double period = 1.0 / (rate > 0 ? MIN(60, rate) : 60);
+        double remaining = period - (CACurrentMediaTime() - start);
+        [view ak_scheduleFrame:MAX(0.0001, remaining)];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
 // The view draws by itself, at the display's pace, while it is in a window and neither paused nor drawn on request.
 - (void)ak_updateLink {
     BOOL wanted = self.window && !_paused && !_enableSetNeedsDisplay;
+    if (_timerMode) {
+        if (wanted && !_timer) [self ak_scheduleFrame:1.0/60];
+        if (!wanted) { [_timer invalidate]; _timer = nil; }
+        return;
+    }
     if (wanted && !_link) {
         _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(ak_tick:)];
         if (_preferredFramesPerSecond > 0)
