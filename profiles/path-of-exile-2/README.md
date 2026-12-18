@@ -1,8 +1,18 @@
 # Path of Exile 2
 
 **Experimental.** On an iPad Pro M5 you can sign in, select a character and
-play. In December 2026, standing in Clearfell Encampment at low settings gave
-27 fps at native resolution with MetalFX Performance. Ogham Farmlands took
+play. Standing at the Clearfell waypoint at low settings averaged 33.6 fps
+at 2420×1668 with MetalFX Performance on client 334416 in December 2026.
+During the 60-second sample, 81% of presentation intervals exceeded 17.17 ms.
+The longest was 66.7 ms. Combat is unmeasured at these settings.
+
+The test used Adaptive VSync, triple buffering, a 60 fps foreground cap,
+dynamic particle culling, no dynamic resolution and no screen-space effects.
+Audio output was muted for this run. The iPad reported fair thermal pressure.
+A separate run with the experimental MetalKit timer averaged 32.8 fps
+over 55 seconds. Leave the default display link enabled.
+
+Ogham Farmlands took
 197 seconds to load on the first visit and 44 seconds on the next. The Mac
 client sometimes quits in town with `Network::DeserialisationFailure`.
 This also happened when running directly on macOS.
