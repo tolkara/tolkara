@@ -20,3 +20,6 @@ bool da_release_debugger(const NativeCodeMemory *memory, FILE *log);
 bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log);
 // Test support: answer the attachment question with this instead.
 void da_attachment_probe(bool (*probe)(void));
+// Test support: run the arena's first instruction before entry here too,
+// as a device always does. Has no effect where the check is not built.
+void da_execution_check(bool checked);

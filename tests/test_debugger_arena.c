@@ -1,7 +1,10 @@
 #include "DebuggerArena.h"
 #include "HostDiagnostics.h"
+#include <TargetConditionals.h>
 #include <assert.h>
 #include <mach/mach.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -93,6 +96,52 @@ int main(void) {
     assert(!fflush(record) && strstr(text, ", not given back"));
     assert(munmap(kept, page) == 0);
     fclose(record); free(text);
+
+#if defined(__aarch64__) && TARGET_OS_OSX
+    // Pages that are only marked executable (issue 11): the system reports
+    // execute permission and still faults on the first instruction. A MAP_JIT
+    // region in its writable state is exactly that on this Mac.
+    void *marked = mmap(NULL, page, PROT_READ | PROT_WRITE | PROT_EXEC,
+                        MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);
+    assert(marked != MAP_FAILED);
+    pthread_jit_write_protect_np(0);
+    // The fault puts this thread back into the executing state, so the
+    // writable view is a page of its own rather than the region itself.
+    void *view = mmap(NULL, page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(view != MAP_FAILED);
+    uint32_t before = 0x12345678;
+    memcpy(view, &before, 4);
+    NativeCodeMemory unprepared = {.executable = marked, .writable = view, .size = page, .published = true};
+    assert(hd_is_executable(marked));
+    text = NULL; length = 0;
+    record = open_memstream(&text, &length);
+    assert(record);
+    struct sigaction ours = {0}, theirs = {0}, bus = {0}, segv = {0};
+    sigaction(SIGBUS, NULL, &ours); sigaction(SIGSEGV, NULL, &theirs);
+    da_execution_check(true);
+    // Refused with a log line; entering the pages would end the process.
+    assert(!da_entry_allowed(&unprepared, record));
+    assert(!fflush(record) && strstr(text, "marked executable but the system does not run it"));
+    fclose(record); free(text);
+    // The probe leaves the arena's bytes and the signal handlers as they were.
+    assert(!memcmp(view, &before, 4));
+    sigaction(SIGBUS, NULL, &bus); sigaction(SIGSEGV, NULL, &segv);
+    assert(bus.sa_handler == ours.sa_handler && segv.sa_handler == theirs.sa_handler);
+    pthread_jit_write_protect_np(1);
+    assert(munmap(marked, page) == 0 && munmap(view, page) == 0);
+
+    // Pages that really run pass the same check, and keep their bytes.
+    void *real = mmap(NULL, page, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_ANON, -1, 0);
+    assert(real != MAP_FAILED);
+    NativeCodeMemory prepared = {0};
+    assert(da_adopt_region(&prepared, real, page, NULL));
+    assert(nc_write(&prepared, 0, &before, 4));
+    assert(da_entry_allowed(&prepared, NULL));
+    assert(!memcmp(prepared.executable, &before, 4));
+    nc_destroy(&prepared);
+    da_execution_check(false);
+    puts("PASS: pages only marked executable are refused with a log line, pages that run are entered");
+#endif
 
     puts("PASS: debugger region validation, refused request with nothing attached (no breakpoint executed),"
          " no entry while a debugger holds on, a refused region given back");

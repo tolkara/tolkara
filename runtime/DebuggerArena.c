@@ -155,7 +155,10 @@ bool da_release_debugger(const NativeCodeMemory *memory, FILE *log) {
 // pages an enabler did not really prepare are still reported executable, and
 // entering them ends the app. Run one instruction of our own in the arena's
 // first page instead, with the fault caught. Nothing else runs yet.
-#if DA_PROTOCOL
+#if defined(__aarch64__)
+// On a device every entry is checked; elsewhere only a test asks for it.
+static bool execution_checked = DA_PROTOCOL;
+void da_execution_check(bool checked) { execution_checked = checked; }
 static sigjmp_buf execute_probe;
 static void execute_fault(int number) { (void)number; siglongjmp(execute_probe, 1); }
 static bool da_executes(const NativeCodeMemory *memory) {
@@ -174,6 +177,8 @@ static bool da_executes(const NativeCodeMemory *memory) {
     sys_icache_invalidate(memory->executable, 4);
     return ran;
 }
+#else
+void da_execution_check(bool checked) { (void)checked; }
 #endif
 
 // Every route into guest code passes here.
@@ -188,8 +193,8 @@ bool da_entry_allowed(const NativeCodeMemory *memory, FILE *log) {
                               " or it did not survive detaching\n");
         return false;
     }
-#if DA_PROTOCOL
-    if (!da_executes(memory)) {
+#if defined(__aarch64__)
+    if (execution_checked && !da_executes(memory)) {
         if (log) fprintf(log, "[debugger] the arena is marked executable but the system does not run it:"
                               " the enabler did not prepare these pages\n");
         return false;
