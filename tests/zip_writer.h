@@ -22,6 +22,8 @@ static void zw_bytes(ZWBuffer *buffer, const void *bytes, size_t length) {
 static void zw_16(ZWBuffer *buffer, unsigned value) { uint8_t b[2] = {(uint8_t)value, (uint8_t)(value >> 8)}; zw_bytes(buffer, b, 2); }
 static void zw_32(ZWBuffer *buffer, uint32_t value) { zw_16(buffer, value & 0xFFFF); zw_16(buffer, value >> 16); }
 
+// The MS-DOS time and date (date in the high half) the next entries get.
+static uint32_t zw_stamp;
 // mode: a Unix st_mode (the archive then says it was made on Unix), or 0.
 static void zw_add(ZipWriter *writer, const char *name, const void *data, size_t size, int deflated, uint32_t mode) {
     uint8_t *packed = NULL;
@@ -40,12 +42,12 @@ static void zw_add(ZipWriter *writer, const char *name, const void *data, size_t
     uint32_t crc = (uint32_t)crc32(crc32(0, NULL, 0), data, (uInt)size), offset = (uint32_t)writer->file.size;
     size_t length = strlen(name);
     ZWBuffer *file = &writer->file, *directory = &writer->directory;
-    zw_32(file, 0x04034b50); zw_16(file, 20); zw_16(file, 0); zw_16(file, deflated ? 8 : 0); zw_32(file, 0);
+    zw_32(file, 0x04034b50); zw_16(file, 20); zw_16(file, 0); zw_16(file, deflated ? 8 : 0); zw_32(file, zw_stamp);
     zw_32(file, crc); zw_32(file, (uint32_t)stored); zw_32(file, (uint32_t)size); zw_16(file, (unsigned)length); zw_16(file, 0);
     zw_bytes(file, name, length);
     zw_bytes(file, deflated ? packed : data, stored);
     zw_32(directory, 0x02014b50); zw_16(directory, mode ? 3 << 8 | 20 : 20); zw_16(directory, 20); zw_16(directory, 0);
-    zw_16(directory, deflated ? 8 : 0); zw_32(directory, 0);
+    zw_16(directory, deflated ? 8 : 0); zw_32(directory, zw_stamp);
     zw_32(directory, crc); zw_32(directory, (uint32_t)stored); zw_32(directory, (uint32_t)size);
     zw_16(directory, (unsigned)length); zw_16(directory, 0); zw_16(directory, 0); zw_16(directory, 0); zw_16(directory, 0);
     zw_32(directory, mode << 16); zw_32(directory, offset);

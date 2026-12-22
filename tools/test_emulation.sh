@@ -716,6 +716,12 @@ xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -O1 -g -fsanitize=address,
     tests/test_steam_download.m -lz -o build/emulation/test_steam_download
 build/emulation/test_steam_download
 
+# The NSTask adapter's in-process `ditto -x -k`, held against /usr/bin/ditto.
+xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -Wno-deprecated-declarations -O1 -g -fsanitize=address,undefined \
+    -Itranslation/AKSupport -Itests -framework Foundation translation/AKSupport/AKSupport.m translation/AKSupport/Tasks.m \
+    translation/AKSupport/Unpack.c tests/test_task_unpack.m -lz -o build/emulation/test_task_unpack
+build/emulation/test_task_unpack 2> build/emulation/test_task_unpack.log || { cat build/emulation/test_task_unpack.log; exit 1; }
+
 # Original Steam Cloud protocol and conflict fixtures; no account or network.
 xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined \
     -Ilauncher/Cloud -framework Foundation launcher/Cloud/SteamCloudWire.m launcher/Cloud/SteamCloudSync.m \

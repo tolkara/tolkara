@@ -55,6 +55,9 @@ identity.update(subprocess.check_output(["xcrun", "clang", "--version"]))
 for source in sorted((Path(ROOT) / "translation").rglob("*")):
     if source.is_file():
         identity.update(str(source.relative_to(ROOT)).encode()); identity.update(source.read_bytes())
+# Sources an adapter takes from elsewhere (AKSupport/Unpack.c includes the launcher's ZIP reader).
+for source in (Path(ROOT) / "launcher/Download/ZipArchive.c", Path(ROOT) / "launcher/Download/ZipArchive.h"):
+    identity.update(str(source.relative_to(ROOT)).encode()); identity.update(source.read_bytes())
 cache = Path(ROOT) / "build/shim-cache" / platform / identity.hexdigest()
 cache.mkdir(parents=True, exist_ok=True)
 

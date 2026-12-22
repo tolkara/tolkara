@@ -83,10 +83,14 @@ the login screen quits the game.
 - At each start the client hashes its own executable and compares it with the
   one the patch server names. When they match it goes on; when Grinding Gear
   Games has released a new client they do not, and the game downloads the
-  new application and tries to start it to replace itself. An iPad app cannot
-  start programs, so that step fails with the game's message "Path of Exile
-  has encountered an unknown problem". Copy the updated application from your
-  Mac again (`install.py`) after the game has updated there.
+  new application as `update.dat` and has `/usr/bin/ditto` unpack it over
+  itself. An iPad app cannot start programs, so Tolkara unpacks the archive
+  itself when the game asks for that (the result is held against ditto's in
+  `tests/test_task_unpack.m`).
+  This has not yet met a real update on the iPad. If the game still shows
+  "Path of Exile has encountered an unknown problem", copy the updated
+  application from your Mac again (`install.py`) after the game has updated
+  there.
 - The game defines the C++ `operator new` and `delete`; the loader makes the
   system's libraries use them, as dyld does on macOS.
 - The updater's window and the game's view come from storyboards; its

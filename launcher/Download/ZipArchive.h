@@ -18,6 +18,7 @@ typedef struct {
     uint16_t method;          // 0 stored, 8 deflated
     uint32_t crc, stored, size, offset;
     uint32_t mode;            // Unix st_mode when the archive was made on Unix, else 0
+    uint16_t time, date;      // last change, MS-DOS format (local time)
 } ZAEntry;
 
 typedef struct {

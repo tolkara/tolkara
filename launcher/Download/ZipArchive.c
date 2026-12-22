@@ -76,6 +76,7 @@ bool za_open(ZAArchive *archive, const char *path) {
         entry->name = (const char *)p + DIRECTORY_ENTRY; entry->name_length = name_length;
         entry->mode = made_by >> 8 == 3 ? le32(p + 38) >> 16 : 0;
         size_t length = (size_t)DIRECTORY_ENTRY + name_length + extra + comment;
+        entry->time = le16(p + 12); entry->date = le16(p + 14);
         // Encrypted (bit 0, bit 6), patched data (bit 5) and a masked directory (bit 13) are refused.
         if (length > directory_size - at || (flags & 0x2061) || le16(p + 34) || !name_length || name_length > ZA_MAX_NAME ||
             memchr(entry->name, 0, name_length) || (entry->method != 0 && entry->method != 8) ||
