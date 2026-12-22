@@ -16,6 +16,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 import build_info
 import first_run
 import localenv
+from localenv import given_path
 BUNDLE_ID=localenv.bundle_id()
 
 
@@ -29,7 +30,7 @@ def sha256(path):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device',default=localenv.load().get('DEVICE'),help='iPad UDID (default: DEVICE in local.env)')
-    parser.add_argument('--source',type=Path,default=Path('/Applications/World of Warcraft'))
+    parser.add_argument('--source',type=given_path,default=Path('/Applications/World of Warcraft'))
     parser.add_argument('--skip-data',action='store_true')
     parser.add_argument('--skip-version-check',action='store_true',help='copy even when Battle.net has not finished an update')
     args=parser.parse_args()

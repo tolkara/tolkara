@@ -25,3 +25,10 @@ def load():
 
 def bundle_id():
     return load()['TOLKARA_BUNDLE_ID']
+
+
+def given_path(value):
+    """A path from the command line, as its user meant it: a relative one starts
+    where the script was run. An argparse type; the installers change to the
+    checkout before they use their arguments, so the path is fixed while parsing."""
+    return Path(value).expanduser().resolve()

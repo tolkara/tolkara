@@ -312,4 +312,40 @@ class FirstRunTests(unittest.TestCase):
             self.assertFalse((staged / 'dosdevices').exists() or (staged / '.wineserver').exists())
 
 
+class InstallerPathTests(unittest.TestCase):
+    """An installer changes to the checkout before it works; a path its user
+    gave relative to where they stood must still mean that place."""
+
+    def test_relative_source_of_path_of_exile_2(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('poe2_install', ROOT / 'profiles/path-of-exile-2/install.py')
+        install = importlib.util.module_from_spec(spec); spec.loader.exec_module(install)
+
+        class Reached(Exception): pass
+        def reached(path): raise Reached(path)
+        install.sha256 = reached   # the first thing done with the bundle, after the change of directory
+        before, argv = os.getcwd(), sys.argv
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / 'Copies/Game.app' / install.EXECUTABLE
+            executable.parent.mkdir(parents=True); executable.write_bytes(b'not a game')
+            try:
+                os.chdir(Path(directory) / 'Copies')
+                for given in ('Game.app', './Game.app', '../Copies/Game.app', str(executable.parents[2])):
+                    os.chdir(Path(directory) / 'Copies')
+                    sys.argv = ['install.py', '--device', 'NONE', '--source', given]
+                    with self.assertRaises(Reached) as found: install.main()
+                    self.assertEqual(found.exception.args[0], executable.resolve())
+                    self.assertEqual(Path.cwd(), ROOT)
+            finally:
+                os.chdir(before); sys.argv = argv
+
+    def test_no_installer_resolves_a_given_path_after_changing_directory(self):
+        import re
+        for script in sorted((ROOT / 'profiles').glob('*/install.py')):
+            text = script.read_text()
+            if 'os.chdir(' not in text: continue
+            for option in re.findall(r"add_argument\('--(source|installer)',type=(\w+)", text):
+                self.assertEqual(option[1], 'given_path', f'{script.parent.name}: --{option[0]}')
+
+
 if __name__ == '__main__': unittest.main()

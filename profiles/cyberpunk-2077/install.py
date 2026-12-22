@@ -13,6 +13,7 @@ import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 import localenv
+from localenv import given_path
 BUNDLE_ID=localenv.bundle_id()
 APP=Path('Cyberpunk2077.app')
 EXECUTABLE=APP/'Contents/MacOS/Cyberpunk2077'
@@ -36,7 +37,7 @@ def code(source):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device',default=localenv.load().get('DEVICE'),help='iPad UDID (default: DEVICE in local.env)')
-    parser.add_argument('--source',type=Path,default=Path('/Applications/Cyberpunk 2077'))
+    parser.add_argument('--source',type=given_path,default=Path('/Applications/Cyberpunk 2077'))
     parser.add_argument('--skip-data',action='store_true',help='copy only the application bundle')
     args=parser.parse_args()
     if not args.device: parser.error('set DEVICE in local.env or pass --device')

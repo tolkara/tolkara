@@ -18,6 +18,7 @@ import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 import localenv
+from localenv import given_path
 BUNDLE_ID=localenv.bundle_id()
 FOLDER='Heroes 3 HotA'
 GAME='GOG Games/Heroes of Might and Magic III - Horn of the Abyss'
@@ -157,8 +158,8 @@ def prefix_settings(runtime,prefix):
 def main():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     origin=parser.add_mutually_exclusive_group(required=True)
-    origin.add_argument('--installer',type=Path,help='your GOG installer (setup_heroes_of_might_and_magic_iii_horn_of_the_abyss_*.exe)')
-    origin.add_argument('--source',type=Path,help='a folder where the GOG build is already installed')
+    origin.add_argument('--installer',type=given_path,help='your GOG installer (setup_heroes_of_might_and_magic_iii_horn_of_the_abyss_*.exe)')
+    origin.add_argument('--source',type=given_path,help='a folder where the GOG build is already installed')
     parser.add_argument('--language',default='en-US',help='installer language to unpack (default: en-US)')
     parser.add_argument('--runtime',type=Path,default=Path('build/windows-runtime/Wine'),help='arm64 macOS Wine + FEX runtime (default: the build script output)')
     parser.add_argument('--device',default=localenv.load().get('DEVICE'),help='iPad UDID (default: DEVICE in local.env)')

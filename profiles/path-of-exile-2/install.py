@@ -20,6 +20,7 @@ import subprocess
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools'))
 import localenv
+from localenv import given_path
 BUNDLE_ID=localenv.bundle_id()
 FOLDER='Path of Exile 2'
 APP='Path of Exile 2.app'
@@ -44,7 +45,7 @@ def code(bundle):
 def main():
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--device',default=localenv.load().get('DEVICE'),help='iPad UDID (default: DEVICE in local.env)')
-    parser.add_argument('--source',type=Path,help='the application bundle (default: Steam\'s, then the standalone client\'s)')
+    parser.add_argument('--source',type=given_path,help='the application bundle (default: Steam\'s, then the standalone client\'s)')
     args=parser.parse_args()
     if not args.device: parser.error('set DEVICE in local.env or pass --device')
     os.chdir(localenv.ROOT)
