@@ -97,7 +97,8 @@
     [NSApplication sharedApplication];
     BOOL gamepadTest = [NSProcessInfo.processInfo.arguments containsObject:@"--gamepad-self-test"];
     if (gamepadTest) setenv("TOLKARA_TOUCH_MODE", "gamepad", 1);
-    else setenv("TOLKARA_TOUCH_RUN_LOCK", "1", 1);
+    // Asked for in both modes: the gamepad layout must leave it out all the same.
+    setenv("TOLKARA_TOUCH_RUN_LOCK", "1", 1);
     // The controls are optional; this fixture exists to show them.
     [NSUserDefaults.standardUserDefaults setBool:YES forKey:AKTouchControlsDefaultsKey];
     self.guest = [[NSWindow alloc] initWithContentRect:((UIWindowScene *)scene).screen.bounds styleMask:0 backing:2 defer:NO];
@@ -198,6 +199,8 @@
     AKInputFixtureView *view = (AKInputFixtureView *)self.guest.contentView;
     [host.superview setNeedsLayout]; [host.superview layoutIfNeeded];
     assert(controls.gamepad && controls.vertical && !controls.cursorMode);
+    // No run lock beside a controller, even for a profile that asks for one.
+    assert(![controls valueForKey:@"_runButton"] && !controls.runLocked);
     NSMutableDictionary<NSString *, UIButton *> *pad = [NSMutableDictionary new];
     for (UIView *button in controls.subviews)
         if ([button.accessibilityIdentifier hasPrefix:@"tolkara.pad."]) pad[[button.accessibilityIdentifier substringFromIndex:12]] = (UIButton *)button;

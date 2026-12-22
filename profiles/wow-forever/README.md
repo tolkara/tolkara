@@ -72,6 +72,14 @@ settings. The game then downloads the new build's data when it starts. No
 Mac is needed, for a copy made from a Mac as well as a downloaded one.
 Tested on an iPhone 17 Pro Max: 1.60.1.70938 to 70959, and 70959 to 71037
 (2026-11-20).
+Only a later build is offered: a server that names an earlier one (a
+rollback, or a region that is behind) offers nothing. An update that was
+stopped before all its files were in place cannot be started; the row offers
+**Finish Update**, which fetches only what is still missing. With Local
+signing the update itself works the same way, but the updated application
+does not start until a new page container has been built on a Mac from the
+updated executable (the container is made for one exact executable); the
+update sheet says so before you confirm.
 
 Open Tolkara, choose an execution mode if it asks, tap World of Warcraft Forever
 in the library (it appears once the files are copied), and log in inside the
